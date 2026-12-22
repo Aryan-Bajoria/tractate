@@ -53,6 +53,10 @@ pub async fn broadcast(app: &AppState, announcement: &Announcement) -> anyhow::R
     let (Some(smtp), Some(from)) = (&app.cfg.smtp_url, &app.cfg.mail_from) else {
         anyhow::bail!("set SMTP_URL and MAIL_FROM to send email");
     };
+    anyhow::ensure!(
+        !app.cfg.is_local(),
+        "set PUBLIC_URL to the site's address first: unsubscribe links are built from it"
+    );
     let from: Mailbox = from.parse()?;
     let mailer = AsyncSmtpTransport::<Tokio1Executor>::from_url(smtp)?.build();
     let recipients: Vec<(String, String)> =

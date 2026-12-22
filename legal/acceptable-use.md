@@ -42,7 +42,7 @@ Do not:
 
 ## What happens if you break this policy
 
-Depending on how serious it is, we may warn you, suspend your account or close it, as the Terms of Service describe. Where the law requires or allows it, we may report unlawful activity to the authorities.
+Depending on how serious it is, we may warn you or close your account, as the Terms of Service describe. Where the law requires or allows it, we may report unlawful activity to the authorities.
 
 ## Reporting a problem
 

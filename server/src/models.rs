@@ -39,6 +39,15 @@ pub struct User {
     pub marketing_opt_in: bool,
 }
 
+/// What the signed-in person's browser is told about them.
+#[derive(Debug, Serialize)]
+pub struct Profile {
+    #[serde(flatten)]
+    pub user: User,
+    /// Legal documents whose current version this person has not accepted yet.
+    pub must_accept: Vec<&'static str>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct RegisterRequest {
     pub email: String,
@@ -109,6 +118,8 @@ pub struct Version {
     pub run_id: Option<String>,
     pub created_at: String,
     pub words: i64,
+    /// How many times a later save by the same person replaced this version's text.
+    pub rev: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -264,6 +275,8 @@ pub struct SaveVersionRequest {
     pub tex: String,
     pub bib: Option<String>,
     pub base_seq: i64,
+    /// The `rev` of that version when it was loaded. Two windows saving over each other differ here.
+    pub base_rev: Option<i64>,
     pub message: Option<String>,
 }
 

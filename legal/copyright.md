@@ -15,7 +15,7 @@ If you still believe that material stored on the service infringes your copyrigh
 
 ## Sending a notice
 
-Send your notice to our designated copyright agent:
+Send your notice to our copyright contact:
 
 {{copyright_agent}}
 
@@ -30,11 +30,11 @@ A valid notice is in writing and contains all of the following:
 
 ## What we do with a notice
 
-If the notice is complete, we promptly remove the material or disable access to it, and we tell the user whose material it is. If the notice is incomplete, we may ask you for the missing parts before we act.
+If the notice is complete, we promptly remove the material and tell the user whose material it is. Removing a paper deletes it from the service. If the notice is incomplete, we may ask you for the missing parts before we act.
 
 ## Counter-notice
 
-If your material was removed and you believe that was a mistake or a misidentification, you can send a counter-notice to the same agent. It must be in writing and contain all of the following:
+If your material was removed and you believe that was a mistake or a misidentification, you can send a counter-notice to the same contact. It must be in writing and contain all of the following:
 
 1. Your physical or electronic signature.
 2. Identification of the material that was removed and where it was before it was removed.
@@ -42,7 +42,7 @@ If your material was removed and you believe that was a mistake or a misidentifi
 4. Your name, postal address and phone number.
 5. A statement that you accept the jurisdiction of the federal district court for the district where your address is or, if your address is outside the United States, of any judicial district in which we may be found, and that you will accept service of process from the person who sent the notice or their agent.
 
-We send a copy of a valid counter-notice to the person who sent the original notice. We restore the material between 10 and 14 business days after receiving the counter-notice, unless that person first tells us they have filed a court action to stop the use.
+We send a copy of a valid counter-notice to the person who sent the original notice. Unless that person tells us within 10 business days that they have filed a court action to stop the use, the material may return to the service between 10 and 14 business days after we received the counter-notice. Because removal deletes the paper, we restore it where we still hold a copy; otherwise you can add it again yourself.
 
 ## Repeat infringers
 

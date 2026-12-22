@@ -23,7 +23,7 @@ HttpOnly means scripts running in the page cannot read the cookie. SameSite=Lax 
 
 By default {{brand}} loads no analytics and no third-party scripts.
 
-If we set up an optional analytics script, we ask you first:
+If we set up an optional analytics script, it is served from this site and we ask you first:
 
 - The script loads only after you opt in. Until you choose, it is not loaded.
 - Declining is as easy as accepting.
@@ -31,7 +31,7 @@ If we set up an optional analytics script, we ask you first:
 
 ## Changing your choice
 
-Use the "Cookie settings" link in the footer of any page. You can change your choice at any time.
+Where this site has optional analytics, a "Cookie settings" link appears in the footer of every page, and you can change your choice there at any time. Where it has none, there is no choice to make and no such link.
 
 You can also clear cookies and site data in your browser settings. Removing `sid` signs you out. Clearing local storage resets your interface preferences and your analytics choice.
 

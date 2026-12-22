@@ -28,7 +28,7 @@ Each file starts with a `title` and a `version`. The `version` of `terms.md` and
 
 ## Placeholders
 
-Set every placeholder in the server configuration. Use only these. An unset placeholder must never reach a visitor.
+The server fills these from its configuration. Use only these. A site with a public `PUBLIC_URL` refuses to start until the operator details, `SUBPROCESSORS` and `BACKUP_RETENTION_DAYS` are set, so that nobody is asked to accept documents with blanks. On a loopback address, unset values show as "[not yet provided by the operator]".
 
 | Placeholder | Set it to |
 |---|---|
@@ -37,7 +37,7 @@ Set every placeholder in the server configuration. Use only these. An unset plac
 | `{{operator_address}}` | A postal address at which the operator can be reached and served |
 | `{{contact_email}}` | A monitored mailbox for general contact, complaints and refund questions |
 | `{{privacy_email}}` | A monitored mailbox for privacy and data requests. The Privacy Policy promises a reply within one month |
-| `{{copyright_agent}}` | The name and contact details (postal address, email, phone) of the person designated to receive copyright notices |
+| `{{copyright_agent}}` | The name and contact details (postal address, email, phone) of the person who receives copyright notices |
 | `{{governing_law}}` | The governing law and the courts or venue, worded to read correctly after "Governing law and venue:" |
 | `{{site_url}}` | The public address of this instance |
 | `{{minimum_age}}` | The minimum age, as a number. It must equal the age enforced at registration |
@@ -45,8 +45,9 @@ Set every placeholder in the server configuration. Use only these. An unset plac
 | `{{log_retention_days}}` | Days after a run until its activity logs and deliberation notes are deleted. It must equal the enforced value |
 | `{{pdf_cache_days}}` | Days until a cached PDF is deleted. It must equal the enforced value |
 | `{{inactive_account_days}}` | Days without a sign-in after which an account and its content are deleted. It must equal the enforced value |
-| `{{backup_days}}` | The longest time a deleted record can survive in any backup you keep |
-| `{{effective_date}}` | The date the current versions take effect |
+| `{{backups}}` | A sentence built from `BACKUP_RETENTION_DAYS`: the longest time a deleted record can survive in any backup you keep, or, for `0`, that you keep no backups |
+| `{{subprocessors}}` | Table rows built from `SUBPROCESSORS`: `Name \| Purpose \| Location` entries separated by `;`, or `none` |
+| `{{effective_date}}` | Not a setting. It is the `version` in the front matter of each file, so write versions as dates |
 
 ## Pre-launch checklist
 
@@ -58,20 +59,22 @@ Set every placeholder in the server configuration. Use only these. An unset plac
 
 **Sub-processors and data processing agreements**
 
-- [ ] Replace the "None listed yet" row in `subprocessors.md` with every company that processes personal data for you: hosting, backups, email delivery, and any reverse proxy or content delivery network. Give name, purpose and location.
+- [ ] Set `SUBPROCESSORS` to every company that processes personal data for you: hosting, backups, email delivery, and any reverse proxy or content delivery network. Give name, purpose and location. Use `none` only if you run everything on your own equipment.
 - [ ] Sign a data processing agreement with each of them before any personal data reaches it.
 - [ ] If any of them processes data in another country, put the transfer safeguard the law requires in place. The templates do not name a mechanism. Add one to `privacy.md` and `dpa.md` only once it exists.
 - [ ] Decide how customers accept `dpa.md` and keep the signed copies.
 
-**Copyright agent**
+**Copyright complaints**
 
-- [ ] Designate a copyright agent and set `{{copyright_agent}}`.
-- [ ] If you want the US DMCA safe harbour (17 U.S.C. § 512), register the agent with the U.S. Copyright Office, keep the published contact details the same as the registered ones, and keep the registration current. Registrations expire and must be renewed. The template does not say the agent is registered. Do not add that statement unless it is true.
+- [ ] Name the person who receives copyright notices in `{{copyright_agent}}`.
+- [ ] If you want the US DMCA safe harbour (17 U.S.C. § 512), register that person as your designated agent with the U.S. Copyright Office, keep the published contact details the same as the registered ones, and keep the registration current. Registrations expire and must be renewed. The template says "copyright contact", not "designated agent". Do not change that unless the registration exists.
+- [ ] Removing a paper (`tractate delete-paper <id>`) deletes it for good. `copyright.md` says so and says the user may add the material again after a valid counter-notice. Have counsel confirm that this procedure is enough for the protection you rely on.
 
 **Retention**
 
 - [ ] Set the retention placeholders to the values the server actually enforces. If you change a value in the configuration, the documents must show the same value.
-- [ ] Set `{{backup_days}}` to match your real backup rotation. If you keep no backups, reword the backup sentences in `terms.md`, `privacy.md` and `dpa.md`.
+- [ ] Set `BACKUP_RETENTION_DAYS` to match your real backup rotation, or to `0` if you keep no backups.
+- [ ] Back up the data folder and the secret key separately. A backup that holds both the database and the key file can decrypt the stored API keys.
 - [ ] Find out whether your host or reverse proxy keeps access logs, what they contain and for how long. Add the retention period to section 3 of `privacy.md`, or turn the logs off.
 
 **Age**
@@ -90,14 +93,17 @@ Set every placeholder in the server configuration. Use only these. An unset plac
 
 **Marketing email, if you send it**
 
-- [ ] Send it only to people who ticked the marketing box. Check that the unsubscribe link in every message works without signing in.
+- [ ] Send it only to people who ticked the marketing box (`tractate broadcast` does this). Check that the unsubscribe link in every message works without signing in.
+- [ ] Addresses are not verified at sign-up, and the privacy policy says so. Before your first announcement, confirm that each opted-in address belongs to the person who ticked the box, for example with a confirmation message, or do not send. The software has no confirmation step.
 - [ ] Add your email delivery provider to `subprocessors.md`.
 
 **When things change**
 
-- [ ] When you change the terms or the privacy policy materially, change `version` and `{{effective_date}}`, give notice, and prompt existing users to accept the new version.
+- [ ] When you change the terms or the privacy policy, change the `version` in its front matter. Every existing user is then asked to accept the new version the next time they use the service, and the acceptance is recorded. The software sends no advance notice. If the law or your own terms require notice before a change takes effect, give it yourself.
+- [ ] `terms.md` promises an email and time to export before you close an account for a breach. Send that email yourself, then use `tractate delete-account <email>`.
+- [ ] For a request to correct an account email address, use `tractate set-email <email> <new-email>`. For a deletion request you have verified, use `tractate delete-account <email>`.
 - [ ] Update `subprocessors.md` at least 14 days before a new sub-processor starts.
-- [ ] Before you introduce any paid plan, update section 13 of `terms.md`, `refunds.md`, `privacy.md` (payment data and the payment processor) and `subprocessors.md`. `refunds.md` already commits you to clear pricing, renewal reminders, cancellation from Settings and a 14-day refund on first purchase.
+- [ ] Before you introduce any paid plan, update section 13 of `terms.md`, `refunds.md`, `privacy.md` (payment data and the payment processor) and `subprocessors.md`. `refunds.md` already sets the minimum any paid plan must meet: clear pricing, renewal reminders, online cancellation and a 14-day refund on first purchase.
 - [ ] Before you add any way to share or publish papers, revisit `copyright.md`, `terms.md` and `privacy.md`. They state that papers are private.
 
 ## Claims these templates do not make

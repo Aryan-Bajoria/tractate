@@ -1,18 +1,21 @@
 //! Registration, sign-in, and a person's control over their own data.
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::header::{CONTENT_DISPOSITION, SET_COOKIE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sqlx::FromRow;
 
 use super::Body;
 use crate::auth::{self, Session};
 use crate::db::{new_id, now};
 use crate::error::{ApiResult, AppError};
-use crate::models::{RegisterRequest, User};
+use crate::models::{Profile, RegisterRequest, User};
+use crate::retention;
 use crate::state::AppState;
 
 pub const UNSUBSCRIBE: &str = "unsubscribe";
@@ -39,12 +42,30 @@ async fn set_marketing(app: &AppState, user_id: &str, opt_in: bool) -> ApiResult
     record_consent(app, user_id, "marketing", app.legal.version("privacy"), opt_in).await
 }
 
-async fn user(app: &AppState, user_id: &str) -> ApiResult<User> {
-    sqlx::query_as("SELECT id, email, created_at, marketing_opt_in FROM users WHERE id = ?")
+/// The documents a person agrees to, and re-agrees to when their version changes.
+const ACCEPTED_DOCUMENTS: [&str; 2] = ["terms", "privacy"];
+
+async fn profile(app: &AppState, user_id: &str) -> ApiResult<Json<Profile>> {
+    let user: User = sqlx::query_as("SELECT id, email, created_at, marketing_opt_in FROM users WHERE id = ?")
         .bind(user_id)
         .fetch_optional(&app.store.db)
         .await?
-        .ok_or(AppError::Unauthorized)
+        .ok_or(AppError::Unauthorized)?;
+    let mut must_accept = Vec::new();
+    for kind in ACCEPTED_DOCUMENTS {
+        let accepted: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM consents WHERE user_id = ? AND kind = ? AND version = ? AND granted = 1 LIMIT 1",
+        )
+        .bind(user_id)
+        .bind(kind)
+        .bind(app.legal.version(kind))
+        .fetch_optional(&app.store.db)
+        .await?;
+        if accepted.is_none() {
+            must_accept.push(kind);
+        }
+    }
+    Ok(Json(Profile { user, must_accept }))
 }
 
 async fn password_matches(app: &AppState, user_id: &str, password: String) -> ApiResult<bool> {
@@ -90,18 +111,15 @@ pub async fn register(State(app): State<AppState>, Body(req): Body<RegisterReque
         }
         Err(e) => return Err(e.into()),
     }
-    let (terms, privacy) = (app.legal.version("terms"), app.legal.version("privacy"));
+    let privacy = app.legal.version("privacy");
     let age = app.cfg.minimum_age.to_string();
-    for (kind, version, granted) in [
-        ("terms", terms, true),
-        ("privacy", privacy, true),
-        ("age", age.as_str(), true),
-        ("marketing", privacy, req.marketing_opt_in),
-    ] {
-        record_consent(&app, &id, kind, version, granted).await?;
+    for kind in ACCEPTED_DOCUMENTS {
+        record_consent(&app, &id, kind, app.legal.version(kind), true).await?;
     }
+    record_consent(&app, &id, "age", &age, true).await?;
+    record_consent(&app, &id, "marketing", privacy, req.marketing_opt_in).await?;
     let cookie = auth::start_session(&app, &id).await?;
-    Ok(([(SET_COOKIE, cookie)], Json(user(&app, &id).await?)).into_response())
+    Ok(([(SET_COOKIE, cookie)], profile(&app, &id).await?).into_response())
 }
 
 #[derive(Deserialize)]
@@ -126,7 +144,7 @@ pub async fn login(State(app): State<AppState>, Body(req): Body<Login>) -> ApiRe
         Some(id) => {
             app.limiter.clear(&email);
             let cookie = auth::start_session(&app, &id).await?;
-            Ok(([(SET_COOKIE, cookie)], Json(user(&app, &id).await?)).into_response())
+            Ok(([(SET_COOKIE, cookie)], profile(&app, &id).await?).into_response())
         }
         None => {
             app.limiter.record_failure(&email);
@@ -140,8 +158,30 @@ pub async fn logout(State(app): State<AppState>, headers: HeaderMap) -> ApiResul
     Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
 }
 
-pub async fn me(Session(user): Session) -> Json<User> {
-    Json(user)
+pub async fn me(State(app): State<AppState>, Session(me): Session) -> ApiResult<Json<Profile>> {
+    profile(&app, &me.id).await
+}
+
+#[derive(Deserialize)]
+pub struct Accept {
+    #[serde(default)]
+    accept_terms: bool,
+}
+
+/// Records agreement to the current terms and privacy policy, after either has changed.
+pub async fn accept(
+    State(app): State<AppState>,
+    Session(me): Session,
+    Body(req): Body<Accept>,
+) -> ApiResult<Json<Profile>> {
+    if !req.accept_terms {
+        return Err(AppError::bad("Accept the Terms of Service and the Privacy Policy to continue."));
+    }
+    let Json(before) = profile(&app, &me.id).await?;
+    for kind in before.must_accept {
+        record_consent(&app, &me.id, kind, app.legal.version(kind), true).await?;
+    }
+    profile(&app, &me.id).await
 }
 
 #[derive(Deserialize)]
@@ -174,33 +214,70 @@ pub async fn update(State(app): State<AppState>, Session(me): Session, Body(req)
         (None, None) => {}
         _ => return Err(AppError::bad("Send both the current and the new password.")),
     }
-    let body = Json(user(&app, &me.id).await?);
+    let body = profile(&app, &me.id).await?;
     Ok(match cookie {
         Some(cookie) => ([(SET_COOKIE, cookie)], body).into_response(),
         None => body.into_response(),
     })
 }
 
-/// Everything stored about the account, as one JSON file. API keys are left out.
+#[derive(Serialize, FromRow)]
+struct ConsentRow {
+    kind: String,
+    version: String,
+    granted: bool,
+    at: String,
+}
+
+#[derive(Serialize, FromRow)]
+struct SessionRow {
+    created_at: String,
+    expires_at: String,
+}
+
+#[derive(Serialize, FromRow)]
+struct ProviderRow {
+    id: String,
+    name: String,
+    kind: String,
+    base_url: String,
+    api_key_ending: Option<String>,
+    max_concurrency: i64,
+    created_at: String,
+}
+
+#[derive(Serialize, FromRow)]
+struct ModelRow {
+    provider_id: String,
+    model: String,
+    label: String,
+    effort: String,
+    enabled: bool,
+}
+
+/// The account's data and content as one JSON file. It leaves out the password hash, session tokens and API keys.
 pub async fn export(State(app): State<AppState>, Session(me): Session) -> ApiResult<Response> {
     let db = &app.store.db;
-    let consents: Vec<(String, String, bool, String)> =
-        sqlx::query_as("SELECT kind, version, granted, created_at FROM consents WHERE user_id = ? ORDER BY id")
+    let last_sign_in: String =
+        sqlx::query_scalar("SELECT last_seen_at FROM users WHERE id = ?").bind(&me.id).fetch_one(db).await?;
+    let consents: Vec<ConsentRow> =
+        sqlx::query_as("SELECT kind, version, granted, created_at AS at FROM consents WHERE user_id = ? ORDER BY id")
             .bind(&me.id)
             .fetch_all(db)
             .await?;
-    let sessions: Vec<(String, String)> =
+    let sessions: Vec<SessionRow> =
         sqlx::query_as("SELECT created_at, expires_at FROM sessions WHERE user_id = ? ORDER BY created_at")
             .bind(&me.id)
             .fetch_all(db)
             .await?;
-    let providers: Vec<(String, String, String, String, bool, String)> = sqlx::query_as(
-        "SELECT id, name, kind, base_url, api_key IS NOT NULL, created_at FROM providers WHERE user_id = ? ORDER BY created_at",
+    let providers: Vec<ProviderRow> = sqlx::query_as(
+        "SELECT id, name, kind, base_url, key_hint AS api_key_ending, max_concurrency, created_at FROM providers
+         WHERE user_id = ? ORDER BY created_at",
     )
     .bind(&me.id)
     .fetch_all(db)
     .await?;
-    let models: Vec<(String, String, String, String, bool)> = sqlx::query_as(
+    let models: Vec<ModelRow> = sqlx::query_as(
         "SELECT m.provider_id, m.model, m.label, m.effort, m.enabled FROM models m JOIN providers p ON p.id = m.provider_id
          WHERE p.user_id = ? ORDER BY m.created_at",
     )
@@ -234,14 +311,11 @@ pub async fn export(State(app): State<AppState>, Session(me): Session) -> ApiRes
     let export = json!({
         "exported_at": now(),
         "account": me,
-        "consents": consents.iter().map(|(kind, version, granted, at)| json!({ "kind": kind, "version": version, "granted": granted, "at": at })).collect::<Vec<_>>(),
-        "sessions": sessions.iter().map(|(created, expires)| json!({ "created_at": created, "expires_at": expires })).collect::<Vec<_>>(),
-        "providers": providers.iter().map(|(id, name, kind, url, has_key, at)| json!({
-            "id": id, "name": name, "kind": kind, "base_url": url, "has_key": has_key, "created_at": at,
-        })).collect::<Vec<_>>(),
-        "models": models.iter().map(|(provider, model, label, effort, enabled)| json!({
-            "provider_id": provider, "model": model, "label": label, "effort": effort, "enabled": enabled,
-        })).collect::<Vec<_>>(),
+        "last_sign_in_at": last_sign_in,
+        "consents": consents,
+        "sessions": sessions,
+        "providers": providers,
+        "models": models,
         "papers": papers,
     });
     let disposition = format!("attachment; filename=\"{}-data-export.json\"", app.cfg.brand.to_lowercase());
@@ -253,7 +327,6 @@ pub struct Delete {
     password: String,
 }
 
-/// Deletes the account and, through the schema's cascades, everything that belongs to it.
 pub async fn delete(
     State(app): State<AppState>,
     Session(me): Session,
@@ -263,10 +336,7 @@ pub async fn delete(
     if !password_matches(&app, &me.id, req.password).await? {
         return Err(AppError::Forbidden("The password is incorrect.".into()));
     }
-    for paper in app.store.papers(&me.id).await? {
-        super::papers::forget_pdfs(&app, &paper.id).await?;
-    }
-    sqlx::query("DELETE FROM users WHERE id = ?").bind(&me.id).execute(&app.store.db).await?;
+    retention::delete_account(&app, &me.id).await?;
     let cookie = auth::end_session(&app, &headers).await?;
     Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
 }
@@ -281,10 +351,12 @@ pub struct Unsubscribe {
 pub async fn unsubscribe(
     State(app): State<AppState>,
     Query(query): Query<Unsubscribe>,
-    body: Option<Json<Unsubscribe>>,
+    body: Bytes,
 ) -> ApiResult<Json<Value>> {
     let invalid = || AppError::bad("This unsubscribe link is not valid. You can turn marketing email off in Settings.");
-    let token = query.token.or(body.and_then(|Json(b)| b.token)).ok_or_else(invalid)?;
+    // A mail client posts a form body that says nothing new; only the web page sends the token as JSON.
+    let in_body = || serde_json::from_slice::<Unsubscribe>(&body).ok().and_then(|b| b.token);
+    let token = query.token.or_else(in_body).ok_or_else(invalid)?;
     let user_id = app.crypto.verify(UNSUBSCRIBE, &token).ok_or_else(invalid)?;
     let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = ?")
         .bind(&user_id)

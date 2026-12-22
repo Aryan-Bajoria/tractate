@@ -18,14 +18,14 @@ The AI models you use are billed by the providers you set up, under your own agr
 
 ## If we introduce paid plans
 
-There are no paid plans today. If that changes, these commitments apply from the first day:
+There are no paid plans today, and nothing in the service can charge you. If we introduce paid plans, we will publish their full terms on this page before anyone is charged. Those terms will meet at least this standard:
 
-- **Clear price.** The full price and the billing period are shown before you buy. There are no hidden fees.
-- **No surprise charges.** Existing users are not charged unless they separately agree to a paid plan.
-- **Renewals.** Any automatic renewal is disclosed before you buy. We send a reminder before each renewal.
-- **Easy cancellation.** You cancel from Settings, in no more steps than it took to subscribe. No phone call or chat is required. Cancellation takes effect at the end of the period you have paid for.
-- **14-day refund.** If you ask within 14 days of your first purchase, we refund that payment.
-- **Your legal rights.** Any right the law gives you to withdraw from a purchase or to get a refund is not affected by this policy.
+- **Clear price.** The full price and the billing period will be shown before you buy, with no hidden fees.
+- **No surprise charges.** Nobody with an existing account will be charged unless they separately agree to a paid plan.
+- **Renewals.** Any automatic renewal will be disclosed before you buy, and we will send a reminder before each renewal.
+- **Easy cancellation.** You will be able to cancel online, in no more steps than it took to subscribe, without a phone call or a chat. Cancellation will take effect at the end of the period you have paid for.
+- **14-day refund.** If you ask within 14 days of your first purchase, we will refund that payment.
+- **Your legal rights.** Any right the law gives you to withdraw from a purchase or to get a refund will not be affected.
 
 ## Closing a free account
 

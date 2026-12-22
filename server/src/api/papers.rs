@@ -25,7 +25,7 @@ use crate::models::{
 };
 use crate::state::AppState;
 use crate::store::MAX_SOURCE_BYTES;
-use crate::swarm;
+use crate::{retention, swarm};
 
 const MAX_PAPERS: usize = 500;
 const MAX_THESIS_CHARS: usize = 4000;
@@ -128,19 +128,9 @@ pub async fn rename(
     Ok(Json(app.store.paper(&me.id, &id).await?))
 }
 
-/// Removes the cached PDF of every version of a paper, so deleting it leaves nothing behind.
-pub async fn forget_pdfs(app: &AppState, paper_id: &str) -> ApiResult<()> {
-    for v in app.store.versions(paper_id).await? {
-        let full = app.store.version(paper_id, v.seq).await?;
-        app.compiler.evict(&full.tex, &full.bib).await;
-    }
-    Ok(())
-}
-
 pub async fn delete((State(app), Session(me), Path(id)): Owned) -> ApiResult<StatusCode> {
     app.store.paper(&me.id, &id).await?;
-    forget_pdfs(&app, &id).await?;
-    app.store.delete_paper(&id).await?;
+    retention::delete_paper(&app, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -178,7 +168,12 @@ pub async fn save(
         return Err(AppError::bad("The source is too large to save."));
     }
     ensure_idle(&app, &id).await?;
-    let saved = app.store.save_human(&id, req.base_seq, &req.tex, req.bib.as_deref(), req.message.as_deref()).await?;
+    let before = app.store.head(&id).await?;
+    let saved = app.store.save_human(&id, &req).await?;
+    // A save that replaced the previous one leaves no version with the old text, so its cached PDF goes too.
+    if saved.version.seq == before.version.seq && (saved.tex != before.tex || saved.bib != before.bib) {
+        app.compiler.evict(&before.tex, &before.bib).await;
+    }
     Ok(Json(saved))
 }
 
@@ -230,6 +225,7 @@ pub async fn compile(
 ) -> ApiResult<Json<CompileResult>> {
     app.store.paper(&me.id, &id).await?;
     let v = pick(&app, &id, body.and_then(|Json(b)| b.seq)).await?;
+    let _turn = app.turns.take(&me.id).await?;
     let out = app.compiler.compile(&v.tex, &v.bib).await;
     Ok(Json(CompileResult { ok: out.pdf.is_some(), seq: v.version.seq, errors: out.errors, log: out.log, ms: out.ms }))
 }
@@ -241,6 +237,7 @@ fn attachment(disposition: &str, filename: &str) -> String {
 pub async fn pdf((State(app), Session(me), Path(id)): Owned, Query(q): Query<SeqQuery>) -> ApiResult<Response> {
     let paper = app.store.paper(&me.id, &id).await?;
     let v = pick(&app, &id, q.seq).await?;
+    let _turn = app.turns.take(&me.id).await?;
     let bytes = export::pdf(&app, &v.tex, &v.bib).await?;
     let name: String = doc::slugify(&paper.title).chars().take(60).collect();
     Ok((
@@ -265,6 +262,7 @@ pub async fn export((State(app), Session(me), Path(id)): Owned, Query(q): Query<
     let version = pick(&app, &id, q.seq).await?;
     let (authors, sources) = (app.store.authors(&id).await?, app.store.sources(&id).await?);
     let paper = export::Paper { summary: &summary, version: &version, authors: &authors, sources: &sources };
+    let _turn = app.turns.take(&me.id).await?;
     let file = export::export(&app, &paper, format).await?;
     Ok((
         [(CONTENT_TYPE, file.mime.to_owned()), (CONTENT_DISPOSITION, attachment("attachment", &file.filename))],

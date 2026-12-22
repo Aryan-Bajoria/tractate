@@ -148,6 +148,22 @@ async fn people_can_edit_compare_and_restore_versions() {
     let stale = user.post(&format!("{paper_url}/versions"), json!({ "base_seq": 1, "tex": "x" })).await;
     assert_eq!((stale.status, stale.error_code().as_str()), (StatusCode::CONFLICT, "stale"));
 
+    // A quick second save replaces the first in place, so two windows are told apart by its revision.
+    let versions_url = format!("{paper_url}/versions");
+    let save = |tex: String, base_rev: i64| {
+        user.post(&versions_url, json!({ "base_seq": 2, "base_rev": base_rev, "tex": tex }))
+    };
+    assert_eq!(saved["rev"], 0);
+    let again = save(edited.replace("a person wrote", "a person rewrote"), 0).await.ok();
+    assert_eq!((again["seq"].as_i64(), again["rev"].as_i64()), (Some(2), Some(1)));
+    let other_window = save(edited.replace("a person wrote", "another window wrote"), 0).await;
+    assert_eq!((other_window.status, other_window.error_code().as_str()), (StatusCode::CONFLICT, "stale"));
+    let back = save(edited.clone(), 1).await.ok();
+    assert_eq!(
+        (back["seq"].as_i64(), back["rev"].as_i64(), back["tex"].as_str()),
+        (Some(2), Some(2), Some(edited.as_str()))
+    );
+
     let diff = user.get(&format!("{paper_url}/diff?from=1&to=2")).await.ok();
     let inserted: String = diff["segments"]
         .as_array()

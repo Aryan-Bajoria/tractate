@@ -108,7 +108,7 @@ fn fill(body: &str, version: &str, cfg: &Config) -> String {
         Cow::Borrowed(value.as_deref().unwrap_or(UNSET))
     }
     let number = |n: i64| Cow::Owned(n.to_string());
-    let values: [(&str, Cow<str>); 15] = [
+    let values: [(&str, Cow<str>); 16] = [
         ("brand", Cow::Borrowed(cfg.brand.as_str())),
         ("operator_name", set(&o.name)),
         ("operator_address", set(&o.address)),
@@ -122,15 +122,58 @@ fn fill(body: &str, version: &str, cfg: &Config) -> String {
         ("log_retention_days", number(cfg.log_retention_days)),
         ("pdf_cache_days", number(cfg.pdf_cache_days)),
         ("inactive_account_days", number(cfg.inactive_account_days)),
-        ("backup_days", number(cfg.backup_days)),
+        ("backups", Cow::Owned(backups(cfg.backup_days))),
+        ("subprocessors", Cow::Owned(subprocessor_rows(cfg.subprocessors.as_deref()))),
         ("effective_date", Cow::Borrowed(version)),
     ];
     values.iter().fold(body.to_owned(), |text, (name, value)| text.replace(&format!("{{{{{name}}}}}"), value))
 }
 
+/// What happens to deleted data in backups.
+fn backups(days: Option<i64>) -> String {
+    match days {
+        None => format!("How long copies stay in backups: {UNSET}."),
+        Some(0) => "We keep no backups, so no copy remains.".to_owned(),
+        Some(days) => format!("Copies in our backups roll off within {days} days."),
+    }
+}
+
+/// Table rows from `Name | Purpose | Location; ...`. `none` states that there are no sub-processors.
+fn subprocessor_rows(setting: Option<&str>) -> String {
+    let cell = |text: &str| text.trim().replace('|', "/");
+    match setting {
+        None => format!("| {UNSET} | | |"),
+        Some(none) if none.eq_ignore_ascii_case("none") => {
+            "| None | We run the service on our own equipment and use no other company to process personal data | |"
+                .to_owned()
+        }
+        Some(list) => list
+            .split(';')
+            .filter(|entry| !entry.trim().is_empty())
+            .map(|entry| {
+                let mut cells = entry.splitn(3, '|').map(cell);
+                let mut next = || cells.next().unwrap_or_default();
+                format!("| {} | {} | {} |", next(), next(), next())
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subprocessors_become_table_rows() {
+        assert_eq!(
+            subprocessor_rows(Some("Host Co | Hosting | Germany; Mailer Inc | Email delivery | USA;")),
+            "| Host Co | Hosting | Germany |\n| Mailer Inc | Email delivery | USA |"
+        );
+        assert_eq!(subprocessor_rows(Some("Host Co")), "| Host Co |  |  |");
+        assert!(subprocessor_rows(Some("None")).starts_with("| None | We run the service on our own equipment"));
+        assert!(subprocessor_rows(None).contains(UNSET));
+    }
 
     fn config(vars: &[(&str, &str)]) -> Config {
         Config::load(&|name| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| (*v).to_owned())).unwrap()
@@ -163,6 +206,14 @@ mod tests {
         assert_eq!(legal.version("terms"), terms.version);
         assert!(legal.get("cookies").unwrap().html.contains("14 days"));
         assert_eq!(legal.version("nope"), "");
+
+        let privacy = |days| {
+            let legal = Legal::load(&config(&[("BACKUP_RETENTION_DAYS", days)])).unwrap();
+            legal.get("privacy").unwrap().html.clone()
+        };
+        assert!(privacy("21").contains("Copies in our backups roll off within 21 days."));
+        assert!(privacy("0").contains("We keep no backups"));
+        assert!(legal.get("privacy").unwrap().html.contains(&backups(None)), "unset is shown as unset");
     }
 
     #[test]

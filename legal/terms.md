@@ -33,8 +33,8 @@ If you use the service on behalf of an organisation, you confirm that you are al
 
 You enter a thesis statement. A group of AI language models that you have configured then works together to research and write an academic paper in LaTeX, which the service renders to PDF. The service:
 
-- shows which model wrote which text;
-- keeps the full version history of each paper;
+- shows which of your models each passage is attributed to;
+- keeps a version history of each paper (your own saves made within ten minutes of each other are kept as one version);
 - lets you edit the paper;
 - exports the paper in several file formats.
 
@@ -42,17 +42,17 @@ Papers are private to your account. The service has no feature for sharing or pu
 
 ## 5. Your model providers
 
-You bring your own models. You add the model providers yourself, with your own API keys. A provider can be a cloud service such as Anthropic, OpenAI, Google, OpenRouter or Mistral, or a model server that you run.
+You bring your own models. You add the model providers yourself, with your own API keys. A provider can be a cloud service such as Anthropic, OpenAI, Google, OpenRouter or Mistral, or, where this site allows it, a model server that you run. A site can also offer a built-in demo provider. It calls no AI model and writes fixed placeholder text, so that you can try the service without a key.
 
-- For each run, we send your thesis, paper text, notes and instructions to the providers you selected for that run.
+- For each run, we send your thesis, the paper text, the bibliographic records found for it, the models' notes and your instructions to the providers you selected for that run.
 - Each provider bills you directly, under your own agreement with it. We add no charge on top.
 - A run can send many requests to your providers. Check their prices and limits before you start one. What a provider charges you is your responsibility.
 - Your use of a provider is governed by that provider's own terms and privacy policy, including its rules on content and on how it uses what is sent to it. Following those terms is your responsibility.
-- Your API keys are stored encrypted and are never shown back to you in full. You can remove a provider and its key at any time.
+- Your API keys are stored encrypted and are never shown back to you in full. Only the last four characters stay readable. You can remove a provider and its key at any time.
 
 ## 6. Literature search
 
-When a run uses literature search, we send search queries derived from your thesis to public scholarly indexes: OpenAlex, Crossref and arXiv. We store the bibliographic records they return (titles, authors, abstracts, DOIs) with your paper. These indexes are run by third parties under their own terms.
+When a run uses literature search, we send search queries to public scholarly indexes: OpenAlex, Crossref and arXiv. The models write the queries from your thesis; if they write none, the thesis text itself is sent. We store the bibliographic records they return (titles, authors, abstracts, DOIs) with your paper. These indexes are run by third parties under their own terms.
 
 ## 7. Acceptable use
 
@@ -63,7 +63,7 @@ You must follow the [Acceptable Use Policy](/legal/acceptable-use). It is part o
 "Your content" means your thesis, your instructions and edits, and the papers produced in your account.
 
 - We claim no ownership of your content.
-- To run the service we need your permission to handle it. You give us a non-exclusive licence to host, store and process your content, and to transmit it to the model providers you select and, as search queries, to the scholarly indexes in section 6. The licence covers only what is needed to provide the service to you. It ends when you delete the content or your account. Copies in backups, where we keep them, roll off within {{backup_days}} days.
+- To run the service we need your permission to handle it. You give us a non-exclusive licence to host, store and process your content, and to transmit it to the model providers you select and, as search queries, to the scholarly indexes in section 6. The licence covers only what is needed to provide the service to you. It ends when you delete the content or your account. {{backups}}
 - We do not use your content to train AI models. We do not sell it. We do not publish it.
 - You must have the right to use everything you put into the service.
 - Whether copyright protects AI-generated text, and who owns it, depends on the law of your country. We make no promise about that.
@@ -72,7 +72,7 @@ You must follow the [Acceptable Use Policy](/legal/acceptable-use). It is part o
 
 Text produced by AI models can be wrong, incomplete or biased. It can cite a source inaccurately, even though the bibliographic records come from scholarly indexes and not from the models' memory. The [AI Transparency Notice](/legal/ai-disclosure) explains more.
 
-- Every generated paper carries a statement that it was generated with AI. The app highlights AI-written text and shows which model wrote it.
+- As soon as a run puts model-written text into a paper, the service adds a statement to the paper that it was generated with AI and by which models. The app highlights AI-written text and shows which model it is attributed to. You can edit the statement, but removing it where disclosure is required breaks the Acceptable Use Policy.
 - You are responsible for checking the paper before you rely on it, submit it or pass it on. That includes its claims, reasoning, data and every citation.
 - You are responsible for following the rules of your institution, publisher, funder or conference on the use and disclosure of AI.
 - A generated paper is not professional advice. Do not treat it as medical, legal or financial advice.
@@ -95,11 +95,7 @@ The model providers you choose and the scholarly indexes are separate services. 
 
 The service is currently free of charge. There are no paid plans and no subscriptions. We take no payments and store no payment details.
 
-If we ever introduce paid plans:
-
-- the price, the billing period and any automatic renewal will be shown clearly before you buy;
-- existing users will not be charged unless they separately agree;
-- the [Refund and Cancellation Policy](/legal/refunds) will apply.
+If we introduce paid plans, we will publish their price, renewal, cancellation and refund terms before anyone is charged, and nobody will be charged without agreeing to them first. The [Refund and Cancellation Policy](/legal/refunds) sets out the minimum those terms will meet.
 
 Charges from your model providers are separate. See section 5.
 
@@ -107,7 +103,7 @@ Charges from your model providers are separate. See section 5.
 
 **By you.** You can stop using the service at any time. To close your account, go to Settings → Account → Delete account and confirm once with your password. Deletion is immediate and permanent, so export anything you want to keep first (Settings → Account → Export my data).
 
-**By us.** We may suspend or close your account if:
+**By us.** We may close your account if:
 
 - you seriously or repeatedly break these terms or the Acceptable Use Policy;
 - the law requires us to; or
@@ -115,17 +111,17 @@ Charges from your model providers are separate. See section 5.
 
 Before we close an account we will tell you by email and give you reasonable time to export your data, unless the breach is serious, or the law or a security risk requires us to act at once.
 
-**Inactive accounts.** We delete accounts that have had no sign-in for {{inactive_account_days}} days, together with their content.
+**Inactive accounts.** We delete accounts that have had no sign-in for {{inactive_account_days}} days, together with their content. We do not send a reminder first.
 
-**What happens to your data.** When an account is deleted, by you or by us, the account and its content are erased from our live database immediately. Copies in backups, where we keep them, roll off within {{backup_days}} days.
+**What happens to your data.** When an account is deleted, by you or by us, the account and its content are deleted from our live systems at once. {{backups}}
 
 Sections 16 to 19 continue to apply after the agreement ends.
 
 ## 15. Changes to these terms
 
-We may change these terms, for example when the service or the law changes. We will publish the new version at {{site_url}} with its effective date, and tell you by email or by a notice in the app before it takes effect.
+We may change these terms, for example when the service or the law changes. We will publish the new version at {{site_url}} with its effective date.
 
-If a change is material, we will ask you to accept the new version before you continue to use the service, and we will record your acceptance. If you do not accept it, you can export your data and delete your account.
+When a new version of these terms or of the Privacy Policy takes effect, the app asks you to accept it the next time you use the service, and we record your acceptance. If you do not accept it, you can still export your data and delete your account.
 
 ## 16. Availability and disclaimers
 

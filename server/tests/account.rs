@@ -2,7 +2,8 @@
 
 mod common;
 
-use axum::http::{Method, StatusCode};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
 use common::{PASSWORD, Server, session_cookie};
 use serde_json::{Value, json};
 use tractate::api::UNSUBSCRIBE;
@@ -342,6 +343,65 @@ async fn marketing_email_is_opt_in_and_one_click_to_leave() {
     let anonymous = Server::start(&[("WORKER", "false")]).await;
     let nobody = email::compose(&anonymous.app, &from, &id, "reader@example.org", &announcement);
     assert!(nobody.is_err(), "marketing email is not sent without the sender's name and address");
+}
+
+#[tokio::test]
+async fn mail_clients_can_unsubscribe_with_one_click() {
+    let server = Server::start(&[("WORKER", "false")]).await;
+    let mut body = registration("reader@example.org");
+    body["marketing_opt_in"] = json!(true);
+    let registered = server.send(Method::POST, "/api/auth/register", None, Some(body)).await;
+    let cookie = session_cookie(&registered);
+    let token = server.app.crypto.sign(UNSUBSCRIBE, registered.ok()["id"].as_str().unwrap());
+
+    // What a mail service sends for the List-Unsubscribe header: a form post, from its own site.
+    let from_mail_service = |uri: String| {
+        Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::ORIGIN, "https://mail.example")
+            .header("sec-fetch-site", "cross-site")
+            .body(Body::from("List-Unsubscribe=One-Click"))
+            .unwrap()
+    };
+    let reply = server.request(from_mail_service(format!("/api/unsubscribe?token={token}"))).await;
+    assert_eq!(reply.ok(), json!({ "email_hint": "r***@example.org" }));
+    assert_eq!(server.as_user(&cookie).get("/api/me").await.ok()["marketing_opt_in"], false);
+
+    let elsewhere = server.request(from_mail_service("/api/auth/logout".to_owned())).await;
+    assert_eq!(elsewhere.status, StatusCode::FORBIDDEN, "only unsubscribing is open to other sites");
+}
+
+#[tokio::test]
+async fn changed_terms_must_be_accepted_again() {
+    let server = Server::start(&[("WORKER", "false")]).await;
+    let cookie = server.register("ada@example.org").await;
+    let user = server.as_user(&cookie);
+    assert_eq!(user.get("/api/me").await.ok()["must_accept"], json!([]));
+
+    // The terms the account accepted are no longer the current ones.
+    sqlx::query("UPDATE consents SET version = '2020-01-01' WHERE kind = 'terms'")
+        .execute(&server.app.store.db)
+        .await
+        .unwrap();
+    assert_eq!(user.get("/api/me").await.ok()["must_accept"], json!(["terms"]));
+    let login = json!({ "email": "ada@example.org", "password": PASSWORD });
+    assert_eq!(
+        server.send(Method::POST, "/api/auth/login", None, Some(login)).await.ok()["must_accept"],
+        json!(["terms"])
+    );
+
+    let unticked = user.post("/api/me/accept", json!({ "accept_terms": false })).await;
+    assert_eq!(unticked.status, StatusCode::BAD_REQUEST);
+    assert_eq!(user.post("/api/me/accept", json!({ "accept_terms": true })).await.ok()["must_accept"], json!([]));
+
+    let accepted: Vec<String> = sqlx::query_scalar("SELECT version FROM consents WHERE kind = 'terms' ORDER BY id")
+        .fetch_all(&server.app.store.db)
+        .await
+        .unwrap();
+    assert_eq!(accepted, ["2020-01-01", server.app.legal.version("terms")], "both acceptances stay on record");
+    assert_eq!(count(&server, "consents").await, 5, "accepting again records only what changed");
 }
 
 #[tokio::test]

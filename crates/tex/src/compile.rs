@@ -1,72 +1,50 @@
-//! PDF compilation with a locally installed TeX engine, run in a throwaway
-//! directory with no shell access, restricted file access, and hard limits.
+//! PDF compilation with the locally installed pdfTeX and BibTeX, run in a throwaway directory inside the
+//! [`Sandbox`]. Each program is started directly with fixed arguments. Build drivers such as latexmk are not
+//! used: they pass file names found in the document to a shell.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use tokio::process::Command;
 use tokio::sync::Semaphore;
+
+use crate::sandbox::{CONSOLE, Sandbox};
 
 const MAIN: &str = "main.tex";
 const BIB: &str = "references.bib";
-const PDFLATEX: [&str; 5] = ["pdflatex", "-interaction=nonstopmode", "-file-line-error", "-no-shell-escape", MAIN];
+const ENGINE: &str = "pdflatex";
+const PDFLATEX: [&str; 8] = [
+    ENGINE,
+    "-interaction=nonstopmode",
+    "-file-line-error",
+    "-no-shell-escape",
+    // A missing font or file is an error, not a reason to run a generator script.
+    "-no-mktex=tex",
+    "-no-mktex=tfm",
+    "-no-mktex=pk",
+    MAIN,
+];
+const BIBTEX: [&str; 2] = ["bibtex", "main"];
+const ENV: [(&str, &str); 8] = [
+    // TeX may only read and write below its working directory.
+    ("openin_any", "p"),
+    ("openout_any", "p"),
+    ("MKTEXTFM", "0"),
+    ("MKTEXPK", "0"),
+    ("MKTEXTEX", "0"),
+    // One log line per message, so file:line:error lines are never wrapped.
+    ("max_print_line", "1000"),
+    ("error_line", "254"),
+    ("half_error_line", "238"),
+];
 const MAX_ERRORS: usize = 20;
 const LOG_TAIL: usize = 6000;
-const MAX_FILE_BYTES: u64 = 64 << 20;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Engine {
-    Latexmk,
-    Pdflatex,
-    Tectonic,
-}
-
-impl Engine {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Latexmk => "latexmk",
-            Self::Pdflatex => "pdflatex",
-            Self::Tectonic => "tectonic",
-        }
-    }
-
-    pub fn detect() -> Option<Self> {
-        let has = |program: &str| {
-            std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(program).is_file()))
-        };
-        match (has("pdflatex"), has("latexmk"), has("tectonic")) {
-            (true, true, _) => Some(Self::Latexmk),
-            (true, false, _) => Some(Self::Pdflatex),
-            (false, _, true) => Some(Self::Tectonic),
-            _ => None,
-        }
-    }
-
-    fn steps(self) -> Vec<Vec<&'static str>> {
-        match self {
-            Self::Latexmk => vec![vec![
-                "latexmk",
-                "-norc",
-                "-pdf",
-                "-interaction=nonstopmode",
-                "-file-line-error",
-                "-no-shell-escape",
-                MAIN,
-            ]],
-            Self::Pdflatex => {
-                vec![PDFLATEX.to_vec(), vec!["bibtex", "main"], PDFLATEX.to_vec(), PDFLATEX.to_vec()]
-            }
-            Self::Tectonic => vec![vec!["tectonic", "--untrusted", "--keep-logs", MAIN]],
-        }
-    }
-
-    fn has_draft_mode(self) -> bool {
-        self != Self::Tectonic
-    }
-}
+/// How long a source that had to be stopped is refused without running it again.
+const REMEMBER_STOPPED: Duration = Duration::from_secs(600);
+const MAX_REMEMBERED: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CompileError {
@@ -91,41 +69,66 @@ pub struct Output {
 }
 
 pub struct Compiler {
-    engine: Option<Engine>,
+    /// The sandbox to build in, or why nothing can be built.
+    sandbox: Result<Sandbox, &'static str>,
     timeout: Duration,
     slots: Semaphore,
     cache: Option<PathBuf>,
+    stopped: Mutex<HashMap<String, Instant>>,
 }
 
 impl Compiler {
-    /// `cache` is a directory for finished PDFs, keyed by content.
-    pub fn new(cache: Option<PathBuf>, timeout: Duration, parallel: usize) -> Self {
-        Self { engine: Engine::detect(), timeout, slots: Semaphore::new(parallel.max(1)), cache }
+    /// `sandbox` is `None` when programs cannot be confined here. `cache` is a directory for finished PDFs,
+    /// keyed by content.
+    pub fn new(sandbox: Option<Sandbox>, cache: Option<PathBuf>, timeout: Duration, parallel: usize) -> Self {
+        let installed = |program: &str| {
+            std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(program).is_file()))
+        };
+        let sandbox = match sandbox {
+            _ if !(installed(ENGINE) && installed(BIBTEX[0])) => {
+                Err("pdflatex and bibtex are not installed on this server.")
+            }
+            None => Err("This server cannot confine the TeX engine, so PDF builds are switched off."),
+            Some(sandbox) => Ok(sandbox),
+        };
+        Self { sandbox, timeout, slots: Semaphore::new(parallel.max(1)), cache, stopped: Mutex::default() }
     }
 
-    pub fn engine(&self) -> Option<Engine> {
-        self.engine
+    /// Why no PDF can be built on this server, if none can.
+    pub fn problem(&self) -> Option<&'static str> {
+        self.sandbox.err()
+    }
+
+    pub fn engine(&self) -> Option<&'static str> {
+        self.sandbox.is_ok().then_some(ENGINE)
     }
 
     /// Compiles a document and its bibliography to PDF. Never fails outright:
     /// problems are reported in `errors`.
     pub async fn compile(&self, tex: &str, bib: &str) -> Output {
-        let Some(engine) = self.engine else {
-            return Output {
-                errors: vec![CompileError::general("No TeX engine is installed on this server.")],
-                ..Output::default()
-            };
-        };
-        let cached = self.cache.as_ref().map(|dir| dir.join(format!("{}.pdf", content_key(engine, tex, bib))));
+        let failed = |message: String| Output { errors: vec![CompileError::general(message)], ..Output::default() };
+        if let Some(problem) = self.problem() {
+            return failed(problem.to_owned());
+        }
+        let key = content_key(tex, bib);
+        let cached = self.cache.as_ref().map(|dir| dir.join(format!("{key}.pdf")));
         if let Some(path) = &cached
             && let Ok(pdf) = tokio::fs::read(path).await
         {
             return Output { pdf: Some(pdf), ..Output::default() };
         }
+        if self.was_stopped(&key) {
+            return failed(self.stopped_message());
+        }
         let started = Instant::now();
-        let mut out = match self.run(engine.steps(), tex, bib, true).await {
-            Ok(out) => out,
-            Err(e) => Output { errors: vec![CompileError::general(e)], ..Output::default() },
+        let steps = [&PDFLATEX[..], &BIBTEX, &PDFLATEX, &PDFLATEX];
+        let mut out = match self.run(&steps, tex, bib, true).await {
+            Ok(Some(out)) => out,
+            Ok(None) => {
+                self.remember_stopped(key);
+                failed(self.stopped_message())
+            }
+            Err(e) => failed(e),
         };
         out.ms = started.elapsed().as_millis() as u64;
         if let (Some(path), Some(pdf)) = (&cached, &out.pdf)
@@ -138,25 +141,25 @@ impl Compiler {
 
     /// Deletes the cached PDF of this source, if there is one.
     pub async fn evict(&self, tex: &str, bib: &str) {
-        if let (Some(engine), Some(dir)) = (self.engine, &self.cache) {
-            let _ = tokio::fs::remove_file(dir.join(format!("{}.pdf", content_key(engine, tex, bib)))).await;
+        if let Some(dir) = &self.cache {
+            let _ = tokio::fs::remove_file(dir.join(format!("{}.pdf", content_key(tex, bib)))).await;
         }
     }
 
     /// Fast syntax check of one section body under the document's preamble.
-    /// Line numbers are relative to `body`. Empty when the engine cannot do it.
+    /// Line numbers are relative to `body`. Empty when nothing can be built here.
     pub async fn check_body(&self, preamble: &str, body: &str) -> Vec<CompileError> {
-        let Some(engine) = self.engine.filter(|e| e.has_draft_mode()) else {
+        if self.problem().is_some() {
             return Vec::new();
-        };
-        debug_assert!(engine.has_draft_mode());
+        }
         let head = format!("{preamble}\n\\begin{{document}}\n");
         let offset = head.lines().count() as u32;
         let tex = format!("{head}{body}\n\\end{{document}}\n");
         let mut draft = PDFLATEX.to_vec();
         draft.insert(1, "-draftmode");
-        let mut errors = match self.run(vec![draft], &tex, "", false).await {
-            Ok(out) => out.errors,
+        let mut errors = match self.run(&[&draft], &tex, "", false).await {
+            Ok(Some(out)) => out.errors,
+            Ok(None) => vec![CompileError::general(self.stopped_message())],
             Err(e) => vec![CompileError::general(e)],
         };
         for e in &mut errors {
@@ -165,7 +168,26 @@ impl Compiler {
         errors
     }
 
-    async fn run(&self, steps: Vec<Vec<&str>>, tex: &str, bib: &str, want_pdf: bool) -> Result<Output, String> {
+    fn stopped_message(&self) -> String {
+        format!("Compilation was stopped: it ran for more than {} seconds or wrote too much.", self.timeout.as_secs())
+    }
+
+    fn was_stopped(&self, key: &str) -> bool {
+        self.stopped.lock().unwrap().get(key).is_some_and(|at| at.elapsed() < REMEMBER_STOPPED)
+    }
+
+    fn remember_stopped(&self, key: String) {
+        let mut stopped = self.stopped.lock().unwrap();
+        stopped.retain(|_, at| at.elapsed() < REMEMBER_STOPPED);
+        if stopped.len() >= MAX_REMEMBERED {
+            stopped.clear();
+        }
+        stopped.insert(key, Instant::now());
+    }
+
+    /// Runs the steps in a fresh directory. `Ok(None)` means a step had to be stopped.
+    async fn run(&self, steps: &[&[&str]], tex: &str, bib: &str, want_pdf: bool) -> Result<Option<Output>, String> {
+        let sandbox = self.sandbox?;
         let _slot = self.slots.acquire().await.map_err(|e| e.to_string())?;
         let dir = tempfile::tempdir().map_err(|e| format!("could not create a work directory: {e}"))?;
         let io = |e: std::io::Error| format!("could not write the source files: {e}");
@@ -173,21 +195,13 @@ impl Compiler {
         tokio::fs::write(dir.path().join(BIB), bib).await.map_err(io)?;
 
         let mut failed = false;
-        for argv in &steps {
-            match run_step(dir.path(), argv, self.timeout).await? {
+        for argv in steps {
+            match sandbox.run(dir.path(), argv, &ENV, self.timeout).await? {
                 // BibTeX exits 1 for warnings; only pdfTeX decides success.
                 Some(0) => {}
-                Some(_) if argv[0] == "bibtex" => {}
+                Some(_) if argv[0] == BIBTEX[0] => {}
                 Some(_) => failed = true,
-                None => {
-                    return Ok(Output {
-                        errors: vec![CompileError::general(format!(
-                            "Compilation was stopped after {} seconds.",
-                            self.timeout.as_secs()
-                        ))],
-                        ..Output::default()
-                    });
-                }
+                None => return Ok(None),
             }
             if failed {
                 break;
@@ -198,7 +212,7 @@ impl Compiler {
             let path = dir.path().join(name);
             async move { tokio::fs::read(path).await.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default() }
         };
-        let (log, blg, console) = (read("main.log").await, read("main.blg").await, read("console.txt").await);
+        let (log, blg, console) = (read("main.log").await, read("main.blg").await, read(CONSOLE).await);
         let log = if log.is_empty() { console } else { log };
         let mut errors = parse_errors(&log);
         // With nothing cited BibTeX always complains, and natbib copes with the empty list.
@@ -212,71 +226,13 @@ impl Compiler {
         if want_pdf && pdf.is_none() && errors.is_empty() {
             errors.push(CompileError::general("Compilation failed. See the log for details."));
         }
-        Ok(Output { pdf, errors, log: tail(&log, LOG_TAIL), ms: 0 })
+        Ok(Some(Output { pdf, errors, log: tail(&log, LOG_TAIL), ms: 0 }))
     }
 }
 
-/// Runs one program to completion. `Ok(None)` means it was killed for running too long.
-async fn run_step(dir: &Path, argv: &[&str], timeout: Duration) -> Result<Option<i32>, String> {
-    let console = std::fs::File::options()
-        .create(true)
-        .append(true)
-        .open(dir.join("console.txt"))
-        .map_err(|e| format!("could not open the console log: {e}"))?;
-    let console_err = console.try_clone().map_err(|e| e.to_string())?;
-    let mut cmd = Command::new(argv[0]);
-    cmd.args(&argv[1..])
-        .current_dir(dir)
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env("HOME", dir)
-        // TeX may only read and write below its working directory.
-        .env("openin_any", "p")
-        .env("openout_any", "p")
-        // One log line per message, so file:line:error lines are never wrapped.
-        .env("max_print_line", "1000")
-        .env("error_line", "254")
-        .env("half_error_line", "238")
-        .stdin(Stdio::null())
-        .stdout(console)
-        .stderr(console_err)
-        .kill_on_drop(true);
-    #[cfg(unix)]
-    {
-        let cpu_seconds = timeout.as_secs() + 5;
-        cmd.process_group(0);
-        // SAFETY: setrlimit is async-signal-safe and the closure touches no shared state.
-        unsafe {
-            cmd.pre_exec(move || {
-                for (resource, limit) in [(libc::RLIMIT_FSIZE, MAX_FILE_BYTES), (libc::RLIMIT_CPU, cpu_seconds)] {
-                    let rl = libc::rlimit { rlim_cur: limit, rlim_max: limit };
-                    if libc::setrlimit(resource, &rl) != 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                }
-                Ok(())
-            });
-        }
-    }
-    let mut child = cmd.spawn().map_err(|e| format!("could not start {}: {e}", argv[0]))?;
-    let pid = child.id();
-    match tokio::time::timeout(timeout, child.wait()).await {
-        Ok(status) => Ok(Some(status.map_err(|e| e.to_string())?.code().unwrap_or(-1))),
-        Err(_) => {
-            #[cfg(unix)]
-            if let Some(pid) = pid {
-                // SAFETY: signals the process group this function created above.
-                unsafe { libc::killpg(pid as libc::pid_t, libc::SIGKILL) };
-            }
-            let _ = child.kill().await;
-            Ok(None)
-        }
-    }
-}
-
-fn content_key(engine: Engine, tex: &str, bib: &str) -> String {
+fn content_key(tex: &str, bib: &str) -> String {
     let mut hasher = Sha256::new();
-    for part in [engine.name(), tex, bib] {
+    for part in [ENGINE, tex, bib] {
         hasher.update((part.len() as u64).to_le_bytes());
         hasher.update(part);
     }
@@ -354,9 +310,9 @@ mod tests {
     use crate::doc::{self, Skeleton};
 
     fn compiler(timeout_secs: u64) -> Option<Compiler> {
-        let c = Compiler::new(None, Duration::from_secs(timeout_secs), 2);
-        if c.engine().is_none() {
-            eprintln!("skipped: no TeX engine on PATH");
+        let c = Compiler::new(Sandbox::detect(false), None, Duration::from_secs(timeout_secs), 2);
+        if let Some(problem) = c.problem() {
+            eprintln!("skipped: {problem}");
             return None;
         }
         Some(c)
@@ -382,7 +338,7 @@ mod tests {
             return;
         }
         let cache = tempfile::tempdir().unwrap();
-        let c = Compiler::new(Some(cache.path().into()), Duration::from_secs(60), 1);
+        let c = Compiler::new(Sandbox::detect(false), Some(cache.path().into()), Duration::from_secs(60), 1);
         let out = c.compile(&paper(), BIBLIOGRAPHY).await;
         assert_eq!(out.errors, [], "log: {}", out.log);
         let pdf = out.pdf.expect("a PDF");
@@ -431,6 +387,52 @@ mod tests {
         assert!(out.pdf.is_none(), "reading /etc/hostname must fail");
     }
 
+    /// pdfTeX's PDF primitives ignore `openin_any`; the kernel confinement is what stops them.
+    #[tokio::test]
+    async fn server_files_cannot_be_embedded_in_the_pdf() {
+        let Some(c) = compiler(60) else { return };
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.key");
+        std::fs::write(&secret, "TOP-SECRET-MARKER").unwrap();
+        let embed = |primitive: &str| {
+            let body = format!("\\pdfcompresslevel=0 \\pdfobjcompresslevel=0 {primitive} Text.");
+            doc::replace_body(&paper(), "introduction", &body).unwrap()
+        };
+        let path = secret.display();
+        for primitive in [
+            format!("\\immediate\\pdfobj stream file {{{path}}}"),
+            format!("\\immediate\\pdfobj file {{{path}}}"),
+            format!("\\csname pdfobj\\endcsname stream file {{{path}}}\\pdfrefobj\\pdflastobj"),
+            format!("\\pdfmapline{{=cmr10 CMR10 <{path}}}"),
+        ] {
+            let out = c.compile(&embed(&primitive), BIBLIOGRAPHY).await;
+            let leaked = out.pdf.is_some_and(|pdf| String::from_utf8_lossy(&pdf).contains("TOP-SECRET-MARKER"));
+            assert!(!leaked && !out.log.contains("TOP-SECRET-MARKER"), "{primitive} embedded a file from outside");
+        }
+    }
+
+    /// File names taken from the document never reach a shell, whatever they look like.
+    #[tokio::test]
+    async fn file_names_in_the_document_are_never_run() {
+        let Some(c) = compiler(60) else { return };
+        let marker = tempfile::tempdir().unwrap();
+        let target = marker.path().join("pwned");
+        let script = format!("touch {}", target.display());
+        let via_bibliography = format!(
+            "\\documentclass{{article}}\n\\begin{{document}}\n\\newwrite\\w\\immediate\\openout\\w=cmd.sh\n\
+             \\immediate\\write\\w{{{script}}}\\immediate\\closeout\\w\nText \\cite{{a}}\n\
+             \\bibliographystyle{{plain}}\n\\bibliography{{`sh<cmd.sh`}}\n\\end{{document}}\n"
+        );
+        let via_font = format!(
+            "\\documentclass{{article}}\n\\begin{{document}}\n\\newwrite\\w\\immediate\\openout\\w=cmd.sh\n\
+             \\immediate\\write\\w{{{script}}}\\immediate\\closeout\\w\n\\font\\x=\"`sh<cmd.sh`\" \\x Text\n\\end{{document}}\n"
+        );
+        for tex in [via_bibliography, via_font] {
+            c.compile(&tex, BIBLIOGRAPHY).await;
+            assert!(!target.exists(), "a command from the document was run:\n{tex}");
+        }
+    }
+
     #[tokio::test]
     async fn runaway_documents_are_stopped() {
         let Some(c) = compiler(3) else { return };
@@ -440,6 +442,10 @@ mod tests {
         assert!(out.pdf.is_none());
         assert!(out.errors[0].message.contains("stopped"), "{:?}", out.errors);
         assert!(started.elapsed() < Duration::from_secs(20));
+
+        let again = Instant::now();
+        assert!(c.compile(&tex, BIBLIOGRAPHY).await.errors[0].message.contains("stopped"));
+        assert!(again.elapsed() < Duration::from_secs(1), "a source that was stopped is not run again at once");
     }
 
     #[test]
@@ -462,9 +468,7 @@ mod tests {
 
     #[test]
     fn cache_key_separates_fields() {
-        let key = |tex, bib| content_key(Engine::Latexmk, tex, bib);
-        assert_ne!(key("ab", "c"), key("a", "bc"));
-        assert_ne!(content_key(Engine::Pdflatex, "a", "b"), key("a", "b"));
-        assert_eq!(key("a", "b").len(), 64);
+        assert_ne!(content_key("ab", "c"), content_key("a", "bc"));
+        assert_eq!(content_key("a", "b").len(), 64);
     }
 }

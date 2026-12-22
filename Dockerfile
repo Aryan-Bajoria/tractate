@@ -17,7 +17,7 @@ RUN cargo build --release --locked -p server
 
 FROM debian:bookworm-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates latexmk lmodern pandoc \
+    && apt-get install -y --no-install-recommends ca-certificates lmodern pandoc \
        texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended \
        texlive-science texlive-bibtex-extra \
     && rm -rf /var/lib/apt/lists/* \

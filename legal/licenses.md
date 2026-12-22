@@ -15,7 +15,7 @@ These are separate programs that the server starts as needed. They are not part 
 
 | Program | Used for | License |
 | --- | --- | --- |
-| [TeX Live](https://tug.org/texlive/) (pdfTeX, latexmk, BibTeX and LaTeX packages) | Building PDFs | Free-software licenses, mainly LPPL 1.3c and GPL; see the [TeX Live licensing page](https://tug.org/texlive/copying.html) |
+| [TeX Live](https://tug.org/texlive/) (pdfTeX, BibTeX and LaTeX packages) | Building PDFs | Free-software licenses, mainly LPPL 1.3c and GPL; see the [TeX Live licensing page](https://tug.org/texlive/copying.html) |
 | [pandoc](https://pandoc.org/) | Converting papers to Word, OpenDocument, EPUB, HTML, Markdown, RTF and plain text | GPL-2.0-or-later |
 
 ## Fonts

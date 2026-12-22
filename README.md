@@ -9,7 +9,7 @@ mixed freely in one paper.
 
 ## Run it
 
-You need Rust 1.94+, Node 22+, a TeX distribution with `latexmk`, and `pandoc` for the non-PDF export formats.
+You need Rust 1.94+, Node 22+, a TeX distribution with `pdflatex` and `bibtex`, and `pandoc` for the non-PDF export formats.
 
 ```bash
 cd web && npm ci && npm run build && cd ..
@@ -61,7 +61,8 @@ Rules the pipeline enforces in code, not by asking the models nicely:
 - **A failing model does not stop the run.** Its work passes to the next model, and the event log says so.
 - **Runs survive restarts.** The queue is in the database. A run whose worker dies is marked failed and can be started again.
 
-The models' positions, critiques, reviews and reasoning summaries are kept with the paper and shown in the interface.
+The models' positions, critiques, reviews and reasoning summaries are shown in the interface next to the paper. They are
+deleted `LOG_RETENTION_DAYS` after the run; the paper and its version history stay.
 
 ## Layout
 
@@ -102,9 +103,13 @@ networked database.
   `https://`; only a hash of the session token is stored.
 - Provider API keys are encrypted at rest (AES-256-GCM) with a key from `SECRET_KEY` or `DATA_DIR/secret.key`. They are
   never returned by the API or included in data exports.
-- LaTeX runs with shell escape off, in a temporary directory, with file reads restricted, a time limit and resource limits.
+- LaTeX runs with shell escape off, in a temporary directory, with file access restricted to it, a time limit and
+  resource limits. `pdflatex` and `bibtex` are started directly; no build driver or shell sees a file name from a paper.
 - Provider addresses on private networks are refused unless `ALLOW_PRIVATE_PROVIDER_HOSTS=true`.
-- The page loads nothing from other sites. A strict Content-Security-Policy is set on every response.
+- The page loads nothing from other sites. A Content-Security-Policy that allows scripts only from the site itself is
+  set on every response.
+- A backup that holds both the database and `secret.key` can decrypt the stored API keys. Keep the key apart from the
+  database backups, or pass it as `SECRET_KEY`.
 
 Run it behind a reverse proxy that terminates TLS, and set `PUBLIC_URL` to the `https://` address.
 
@@ -116,17 +121,17 @@ lawyer review them for your jurisdiction before launch.
 
 | Topic | What the software does | What you must do |
 | --- | --- | --- |
-| Operator identity | Shows your name, address and contact emails in the policies, the footer and emails. Warns at start-up while they are unset. | Set `OPERATOR_NAME`, `OPERATOR_ADDRESS`, `CONTACT_EMAIL`, `PRIVACY_EMAIL`, `COPYRIGHT_AGENT`, `GOVERNING_LAW`. |
-| Terms and privacy | Sign-up requires ticking a box that links both documents. The acceptance, document version and time are recorded. | Review the templates. When you change one, change its `version` so new acceptances record the new version. |
-| Age | Sign-up requires confirming the minimum age (16 by default). The service is not directed at children and collects no data from them knowingly. | Do not lower `MINIMUM_AGE` below what your law allows without parental-consent tooling, which this software does not have. |
-| Marketing email | A separate, unticked opt-in. Every announcement carries a one-click unsubscribe link and header, and your postal address. Nothing else is ever emailed. | Only use `tractate broadcast` for people who opted in (it enforces this). |
-| Cookies and tracking | One strictly necessary session cookie. No analytics, trackers or third-party requests by default. An optional analytics script loads only after consent. | If you set `ANALYTICS_SCRIPT_URL`, add that provider to the sub-processor list. |
+| Operator identity | Shows your name, address and contact emails in the policies, the footer and emails. With a public `PUBLIC_URL` it refuses to start while any of them, `SUBPROCESSORS` or `BACKUP_RETENTION_DAYS` is unset; on a loopback address it only warns. | Set `OPERATOR_NAME`, `OPERATOR_ADDRESS`, `CONTACT_EMAIL`, `PRIVACY_EMAIL`, `COPYRIGHT_AGENT`, `GOVERNING_LAW`. |
+| Terms and privacy | Sign-up requires ticking a box that links both documents. The acceptance, document version and time are recorded. When a document's `version` changes, each person is asked to accept the new one the next time they use the service, and that is recorded too. | Review the templates. When you change one, change its `version`. The software sends no advance notice of a change; give it yourself where the law requires it. |
+| Age | Sign-up requires confirming the minimum age (16 by default; the server refuses a setting below 13). The service is not directed at children and collects no data from them knowingly. There is no parental-consent flow, so younger people may not register. | Do not lower `MINIMUM_AGE` below what your law allows. Delete an account you learn belongs to a child (`tractate delete-account`). |
+| Marketing email | A separate, unticked opt-in. Every announcement carries an unsubscribe link, the one-click header mail clients use, and your postal address. `tractate broadcast` sends only to people who opted in. Nothing else is ever emailed. | Addresses are not verified at sign-up. Confirm that each opted-in address belongs to its owner before your first announcement; the software has no confirmation step. |
+| Cookies and tracking | One strictly necessary session cookie. No analytics, trackers or third-party requests. An optional analytics script, which must be hosted on the site itself, loads only after consent. | If you set `ANALYTICS_SCRIPT_URL`, describe what it stores in `legal/cookies.md`, and add its provider to `SUBPROCESSORS` if another company processes the data. |
 | Data minimisation | Stores an email address, a password hash and the content people create. No IP addresses, user agents or device data are stored. | Keep your reverse proxy's access logs short, and say how long you keep them in the privacy policy. |
-| Retention | Deletes expired sessions, run logs after `LOG_RETENTION_DAYS`, cached PDFs after `PDF_CACHE_DAYS`, and accounts with no sign-in for `INACTIVE_ACCOUNT_DAYS`. The policy pages state the configured numbers. | Set `BACKUP_RETENTION_DAYS` to what your backups really do. |
-| Access and deletion | Settings has a full data export (JSON) and immediate account deletion, which also deletes cached PDFs. | Answer requests that arrive by email within your legal deadline. |
-| Sub-processors and DPAs | Publishes a sub-processor list. Each person chooses which model provider receives their text; the scholarly indexes receive search queries only. | List your hosting and email providers. Sign data processing agreements with them. Offer the DPA template to business customers if you act as their processor. |
-| AI labelling | Each paper ends with an AI-generation statement naming the models. PDFs and other exports carry "AI-generated text" in their metadata. The interface colours text by author. | Do not remove the statement from papers you publish as the operator. |
-| Copyright complaints | Publishes a complaints procedure and your agent's contact. | In the United States, safe harbour requires registering your agent with the Copyright Office. Do that if it applies to you. |
+| Retention | Deletes expired sessions, run logs and model notes after `LOG_RETENTION_DAYS`, cached PDFs after `PDF_CACHE_DAYS`, and accounts with no sign-in for `INACTIVE_ACCOUNT_DAYS` (without a reminder; the terms say so). The policy pages state the configured numbers. | Set `BACKUP_RETENTION_DAYS` to what your backups really do, or `0` if you keep none. |
+| Access and deletion | Settings has a data export (JSON, without the password, session tokens and API keys) and immediate account deletion, which also deletes cached PDFs. Deleted rows are overwritten in the database file. | Answer requests that arrive by email within your legal deadline, using `tractate delete-account`, `delete-paper` and `set-email`. |
+| Sub-processors and DPAs | Publishes the sub-processor list from `SUBPROCESSORS`. Each person chooses which model provider receives their text; the scholarly indexes receive search queries only. | List your hosting, backup and email providers in `SUBPROCESSORS`. Sign data processing agreements with them. Offer the DPA template to business customers if you act as their processor. |
+| AI labelling | A paper gets an AI-generation statement naming the models as soon as a run puts model text into it. PDFs carry "AI-generated text" in their metadata, and so do the other exports of any version with model-attributed text. The interface colours text by author. People can edit the statement; the acceptable-use policy forbids removing it where disclosure is required. | Do not remove the statement from papers you publish as the operator. |
+| Copyright complaints | Publishes a complaints procedure and your copyright contact. `tractate delete-paper` removes a paper. | In the United States, safe harbour requires registering a designated agent with the Copyright Office and keeping the registration current. Do that if it applies to you. |
 | Billing | There is none: no prices, subscriptions, renewals or fees, and the refund page says so. | If you add paid plans, you must add clear pricing, renewal disclosure, easy cancellation and a refund policy first. |
 | Claims | The interface and documents make no uptime, certification or performance promises, and show no testimonials or customer logos. | Do not add claims you cannot prove (for example SOC 2). State an uptime commitment only if you can measure and meet it. |
 | Open-source licenses | `/legal/licenses` lists every bundled component; full texts are at `/third-party-licenses.txt`. All are permissive. | Run `node tools/third-party.mjs` after changing dependencies. If you distribute the Docker image, you also distribute TeX Live and pandoc and must meet their licenses (GPL, LPPL). |
@@ -141,4 +146,7 @@ lawyer review them for your jurisdiction before launch.
 | `tractate worker` | A worker only |
 | `tractate purge` | Apply the retention limits now (the server also does this every six hours) |
 | `tractate set-password <email>` | Reset a lost password, read from standard input. There is no reset-by-email. |
+| `tractate set-email <email> <new-email>` | Correct an account's email address |
+| `tractate delete-account <email>` | Delete an account and everything in it, for a verified deletion request or a closed account |
+| `tractate delete-paper <id>` | Delete one paper and its history, for example after a copyright complaint |
 | `tractate broadcast <subject> <file>` | Email an announcement to people who opted in |

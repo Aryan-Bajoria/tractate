@@ -12,7 +12,9 @@ use tokio::sync::watch;
 
 use crate::db::{new_id, now, stamp};
 use crate::error::{ApiResult, AppError};
-use crate::models::{Author, Note, PaperSummary, Run, RunEvent, RunRequest, RunStatus, Version, VersionFull};
+use crate::models::{
+    Author, Note, PaperSummary, Run, RunEvent, RunRequest, RunStatus, SaveVersionRequest, Version, VersionFull,
+};
 
 pub const SYSTEM: i64 = 0;
 pub const MAX_SOURCE_BYTES: usize = 2 << 20;
@@ -20,7 +22,7 @@ pub const MAX_SOURCE_BYTES: usize = 2 << 20;
 const AMEND_WINDOW: chrono::Duration = chrono::Duration::minutes(10);
 const HUMAN_LABEL: &str = "You";
 const PAPER: &str = "id, title, thesis, status, created_at, updated_at, head_seq, final_seq";
-const VERSION: &str = "seq, author, message, kind, run_id, created_at, words";
+const VERSION: &str = "seq, author, message, kind, run_id, created_at, words, rev";
 const RUN: &str = "id, paper_id, kind, config, status, phase, error, input_tokens, output_tokens, created_at, \
                    started_at, finished_at";
 
@@ -281,20 +283,14 @@ impl Store {
         self.edit(paper_id, commit, |_| Some((tex.to_owned(), bib.to_owned()))).await
     }
 
-    /// A person's save. Rejected unless it was based on the head.
-    pub async fn save_human(
-        &self,
-        paper_id: &str,
-        base_seq: i64,
-        tex: &str,
-        bib: Option<&str>,
-        message: Option<&str>,
-    ) -> ApiResult<VersionFull> {
+    /// A person's save. Rejected unless it was based on the head as it is now.
+    pub async fn save_human(&self, paper_id: &str, req: &SaveVersionRequest) -> ApiResult<VersionFull> {
+        let (tex, bib, message) = (req.tex.as_str(), req.bib.as_deref(), req.message.as_deref());
         let author = self.human_author(paper_id).await?;
         let lock = self.lock_for(paper_id);
         let _held = lock.lock().await;
         let head = self.head(paper_id).await?;
-        if head.version.seq != base_seq {
+        if head.version.seq != req.base_seq || req.base_rev.is_some_and(|rev| rev != head.version.rev) {
             return Err(AppError::Stale(
                 "The paper has changed since you opened it. Reload to see the latest version.".into(),
             ));
@@ -313,16 +309,19 @@ impl Store {
             let seq = v.seq;
             let before = self.version(paper_id, seq - 1).await?;
             let spans = attribute(before, tex.to_owned(), author).await?;
-            sqlx::query("UPDATE versions SET tex = ?, bib = ?, spans = ?, words = ?, message = ? WHERE paper_id = ? AND seq = ?")
-                .bind(tex)
-                .bind(&bib)
-                .bind(serde_json::to_string(&spans).map_err(anyhow::Error::from)?)
-                .bind(tex::doc::word_count(tex) as i64)
-                .bind(message)
-                .bind(paper_id)
-                .bind(seq)
-                .execute(&self.db)
-                .await?;
+            sqlx::query(
+                "UPDATE versions SET tex = ?, bib = ?, spans = ?, words = ?, message = ?, rev = rev + 1
+                 WHERE paper_id = ? AND seq = ?",
+            )
+            .bind(tex)
+            .bind(&bib)
+            .bind(serde_json::to_string(&spans).map_err(anyhow::Error::from)?)
+            .bind(tex::doc::word_count(tex) as i64)
+            .bind(message)
+            .bind(paper_id)
+            .bind(seq)
+            .execute(&self.db)
+            .await?;
             sqlx::query("UPDATE papers SET updated_at = ? WHERE id = ?")
                 .bind(now())
                 .bind(paper_id)

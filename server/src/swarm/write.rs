@@ -344,6 +344,7 @@ async fn plan(
     });
     let bib = research::to_bibtex(&sources.iter().map(|s| s.source.clone()).collect::<Vec<_>>());
     ctx.commit(ctx.author(by), "Outline", |_| Some((skeleton.clone(), bib.clone()))).await?;
+    ctx.label_as_ai_generated().await?;
     ctx.store().rename_paper(&ctx.paper.id, &outline.title).await?;
 
     let n = ctx.agents.len();

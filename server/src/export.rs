@@ -8,17 +8,18 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::process::Command;
 
 use crate::error::{ApiResult, AppError};
 use crate::models::{Author, PaperSummary, VersionFull};
 use crate::state::AppState;
 use crate::store::StoredSource;
+use tex::blame::Span;
+use tex::sandbox::{CONSOLE, Sandbox};
 
+const PANDOC: &str = "pandoc";
 const PANDOC_TIMEOUT: Duration = Duration::from_secs(60);
 /// The only document metadata passed on to pandoc's writers; some other keys name files to read.
 const META_KEYS: [&str; 5] = ["title", "subtitle", "author", "date", "abstract"];
-const AI_MARKER: &str = r"\aistatement{";
 /// Markdown that any renderer reads: citations written out, no pandoc-only attribute syntax.
 const PLAIN_MARKDOWN: &str =
     "markdown-citations-fenced_divs-native_divs-bracketed_spans-native_spans-header_attributes-raw_html";
@@ -61,18 +62,22 @@ impl Format {
         FORMATS.iter().find(|f| f.id == id)
     }
 
-    pub fn available(&self) -> bool {
-        static HAS_PANDOC: OnceLock<bool> = OnceLock::new();
-        self.writer.is_none()
-            || *HAS_PANDOC.get_or_init(|| {
-                std::process::Command::new("pandoc")
-                    .arg("--version")
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .is_ok_and(|s| s.success())
-            })
+    /// Whether this server can produce the format: conversions need pandoc and a sandbox to run it in.
+    pub fn available(&self, app: &AppState) -> bool {
+        self.writer.is_none() || (app.sandbox.is_some() && has_pandoc())
     }
+}
+
+fn has_pandoc() -> bool {
+    static HAS_PANDOC: OnceLock<bool> = OnceLock::new();
+    *HAS_PANDOC.get_or_init(|| {
+        std::process::Command::new(PANDOC)
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
 }
 
 pub struct Exported {
@@ -89,18 +94,31 @@ pub struct Paper<'a> {
     pub sources: &'a [StoredSource],
 }
 
+/// Whether any text of a version is attributed to a model.
+fn has_ai_text(authors: &[Author], spans: &[Span]) -> bool {
+    let is_model = |idx: u32| authors.iter().any(|a| a.idx == i64::from(idx) && a.kind == "agent");
+    spans.iter().any(|&(author, len)| len > 0 && is_model(author))
+}
+
 pub async fn export(app: &AppState, paper: &Paper<'_>, format: &'static Format) -> ApiResult<Exported> {
-    if !format.available() {
-        return Err(AppError::Unavailable(format!("This server cannot produce {} files.", format.id)));
+    let unavailable = || AppError::Unavailable(format!("This server cannot produce {} files.", format.id));
+    if !format.available(app) {
+        return Err(unavailable());
     }
     let (tex, bib) = (&paper.version.tex, &paper.version.bib);
+    let ai = has_ai_text(paper.authors, &paper.version.spans);
     let bytes = match (format.id, format.writer) {
         ("tex", _) => tex.clone().into_bytes(),
         ("bib", _) => bib.clone().into_bytes(),
         ("json", _) => serde_json::to_vec_pretty(&as_json(app, paper)).map_err(anyhow::Error::from)?,
         ("pdf", _) => pdf(app, tex, bib).await?,
-        ("zip", _) => zip(tex, bib, pdf(app, tex, bib).await.ok(), &app.cfg.brand)?,
-        (_, Some(writer)) => convert(tex, bib, &paper.version.version.created_at, writer, format).await?,
+        ("zip", _) => zip(tex, bib, pdf(app, tex, bib).await.ok(), &app.cfg.brand, ai)?,
+        (_, Some(writer)) => {
+            let sandbox = app.sandbox.ok_or_else(unavailable)?;
+            let _slot = app.conversions.acquire().await.map_err(anyhow::Error::from)?;
+            let source = Source { tex, bib, created_at: &paper.version.version.created_at, ai };
+            convert(sandbox, &source, writer, format).await?
+        }
         _ => return Err(AppError::bad("Unknown export format.")),
     };
     let stem: String = tex::doc::slugify(&paper.summary.title).chars().take(60).collect();
@@ -122,7 +140,7 @@ fn as_json(app: &AppState, paper: &Paper<'_>) -> Value {
     let v = paper.version;
     json!({
         "generator": app.cfg.brand,
-        "ai_generated": paper.authors.iter().any(|a| a.kind == "agent"),
+        "ai_generated": has_ai_text(paper.authors, &v.spans),
         "paper": { "title": paper.summary.title, "thesis": paper.summary.thesis },
         "version": { "seq": v.version.seq, "created_at": v.version.created_at, "message": v.version.message },
         "authors": paper.authors,
@@ -133,16 +151,12 @@ fn as_json(app: &AppState, paper: &Paper<'_>) -> Value {
     })
 }
 
-fn zip(tex: &str, bib: &str, pdf: Option<Vec<u8>>, brand: &str) -> ApiResult<Vec<u8>> {
-    let ai_note = if tex.contains(AI_MARKER) {
-        "\nThis paper contains AI-generated text; see its AI-generation statement.\n"
-    } else {
-        ""
-    };
+fn zip(tex: &str, bib: &str, pdf: Option<Vec<u8>>, brand: &str, ai: bool) -> ApiResult<Vec<u8>> {
+    let ai_note = if ai { "\nThis paper contains AI-generated text; see its AI-generation statement.\n" } else { "" };
     let readme = format!(
         "Exported from {brand}.\n\nmain.tex        the paper's LaTeX source\nreferences.bib  its bibliography\n\
          main.pdf        the compiled paper (absent if the source did not compile)\n\n\
-         To build the PDF yourself: latexmk -pdf main.tex\n{ai_note}"
+         To build the PDF yourself, run pdflatex main, bibtex main, then pdflatex main twice.\n{ai_note}"
     );
     let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default();
@@ -164,7 +178,16 @@ fn zip(tex: &str, bib: &str, pdf: Option<Vec<u8>>, brand: &str) -> ApiResult<Vec
 /// LaTeX to another format in two steps. Reading the source is sandboxed, so `\input` and the
 /// like cannot reach the server's files; the parsed document then has its images and unknown
 /// metadata removed before a writer that needs disk access sees it.
-async fn convert(tex: &str, bib: &str, created_at: &str, writer: &str, format: &Format) -> ApiResult<Vec<u8>> {
+/// What pandoc converts: one version's source, its date, and whether models wrote any of it.
+struct Source<'a> {
+    tex: &'a str,
+    bib: &'a str,
+    created_at: &'a str,
+    ai: bool,
+}
+
+async fn convert(sandbox: Sandbox, source: &Source<'_>, writer: &str, format: &Format) -> ApiResult<Vec<u8>> {
+    let Source { tex, bib, created_at, ai } = *source;
     let dir = tempfile::tempdir().map_err(anyhow::Error::from)?;
     let date = created_at.split('T').next().unwrap_or(created_at);
     tokio::fs::write(dir.path().join("main.tex"), tex.replace(r"\today", date)).await.map_err(anyhow::Error::from)?;
@@ -180,7 +203,7 @@ async fn convert(tex: &str, bib: &str, created_at: &str, writer: &str, format: &
         "--sandbox",
         "--output=parsed.json",
     ];
-    run_pandoc(dir.path(), &read).await?;
+    run_pandoc(sandbox, dir.path(), &read).await?;
     let parsed = tokio::fs::read(dir.path().join("parsed.json")).await.map_err(anyhow::Error::from)?;
     let mut document: Value = serde_json::from_slice(&parsed).map_err(anyhow::Error::from)?;
     make_inert(&mut document);
@@ -192,56 +215,46 @@ async fn convert(tex: &str, bib: &str, created_at: &str, writer: &str, format: &
     if format.sandboxed {
         write.push("--sandbox");
     }
-    if tex.contains(AI_MARKER) {
+    if ai {
         write.push("--metadata=keywords:AI-generated text");
     }
-    run_pandoc(dir.path(), &write).await?;
+    run_pandoc(sandbox, dir.path(), &write).await?;
     Ok(tokio::fs::read(dir.path().join(format!("out.{}", format.id))).await.map_err(anyhow::Error::from)?)
 }
 
-async fn run_pandoc(dir: &Path, args: &[&str]) -> ApiResult<()> {
-    let child = Command::new("pandoc")
-        .args(args)
-        .current_dir(dir)
-        .env_clear()
-        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
-        .env("HOME", dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .output();
-    let output = tokio::time::timeout(PANDOC_TIMEOUT, child)
-        .await
-        .map_err(|_| AppError::Unprocessable("The conversion took too long and was stopped.".into()))?
-        .map_err(anyhow::Error::from)?;
-    if output.status.success() {
-        return Ok(());
+async fn run_pandoc(sandbox: Sandbox, dir: &Path, args: &[&str]) -> ApiResult<()> {
+    let argv: Vec<&str> = std::iter::once(PANDOC).chain(args.iter().copied()).collect();
+    match sandbox.run(dir, &argv, &[], PANDOC_TIMEOUT).await.map_err(anyhow::Error::msg)? {
+        Some(0) => Ok(()),
+        None => Err(AppError::Unprocessable("The conversion took too long or grew too large and was stopped.".into())),
+        Some(_) => {
+            let console = tokio::fs::read(dir.join(CONSOLE)).await.unwrap_or_default();
+            let console = String::from_utf8_lossy(&console);
+            let reason = console.lines().rfind(|l| !l.trim().is_empty() && !l.starts_with("[WARNING]"));
+            let reason: String = reason.unwrap_or("unknown error").trim().chars().take(300).collect();
+            Err(AppError::Unprocessable(format!("The paper could not be converted ({reason}).")))
+        }
     }
-    let reason = String::from_utf8_lossy(&output.stderr);
-    let reason = reason.lines().find(|l| !l.starts_with("[WARNING]")).unwrap_or("unknown error");
-    Err(AppError::Unprocessable(format!("The paper could not be converted ({}).", reason.trim())))
 }
 
-/// Removes what could make a writer read a file: images become a placeholder, and
-/// metadata is cut down to the fields a paper has.
 fn make_inert(node: &mut Value) {
     if let Some(meta) = node.get_mut("meta").and_then(Value::as_object_mut) {
         meta.retain(|key, _| META_KEYS.contains(&key.as_str()));
     }
-    strip_images(node);
+    strip_active(node);
 }
 
-fn strip_images(node: &mut Value) {
+/// Replaces what a writer would act on: images, which it would fetch, and raw markup, which it would copy
+/// through or, for HTML in an EPUB, follow to the files it names.
+fn strip_active(node: &mut Value) {
     match node {
-        Value::Object(map) => {
-            if map.get("t").and_then(Value::as_str) == Some("Image") {
-                *node = json!({ "t": "Str", "c": FIGURE_OMITTED });
-            } else {
-                map.values_mut().for_each(strip_images);
-            }
-        }
-        Value::Array(items) => items.iter_mut().for_each(strip_images),
+        Value::Object(map) => match map.get("t").and_then(Value::as_str) {
+            Some("Image") => *node = json!({ "t": "Str", "c": FIGURE_OMITTED }),
+            Some("RawInline") => *node = json!({ "t": "Str", "c": "" }),
+            Some("RawBlock") => *node = json!({ "t": "Para", "c": [] }),
+            _ => map.values_mut().for_each(strip_active),
+        },
+        Value::Array(items) => items.iter_mut().for_each(strip_active),
         _ => {}
     }
 }
@@ -272,8 +285,13 @@ Depth helps \citep{lecun2015}. \input{/etc/hostname} \includegraphics{/etc/hostn
     const BIB: &str = "@article{lecun2015,\n  title = {Deep learning},\n  author = {LeCun, Yann and Bengio, Yoshua},\n  \
                        journal = {Nature},\n  year = {2015}\n}\n";
 
-    fn pandoc_missing() -> bool {
-        !Format::find("docx").unwrap().available()
+    /// Where conversions can run in this test environment, if they can.
+    fn sandbox() -> Option<Sandbox> {
+        let sandbox = Sandbox::detect(false).filter(|_| has_pandoc());
+        if sandbox.is_none() {
+            eprintln!("skipped: pandoc is missing or cannot be confined here");
+        }
+        sandbox
     }
 
     #[test]
@@ -283,7 +301,6 @@ Depth helps \citep{lecun2015}. \input{/etc/hostname} \includegraphics{/etc/hostn
         ids.dedup();
         assert_eq!(ids.len(), FORMATS.len());
         assert_eq!(Format::find("md").unwrap().writer, Some(PLAIN_MARKDOWN));
-        assert!(Format::find("pdf").unwrap().available());
         assert!(Format::find("exe").is_none());
     }
 
@@ -294,35 +311,40 @@ Depth helps \citep{lecun2015}. \input{/etc/hostname} \includegraphics{/etc/hostn
             "blocks": [{ "t": "Para", "c": [
                 { "t": "Image", "c": [["", [], []], [{ "t": "Str", "c": "alt" }], ["/etc/passwd", ""]] },
                 { "t": "Emph", "c": [{ "t": "Image", "c": [["", [], []], [], ["x.png", ""]] }] },
-            ] }],
+                { "t": "RawInline", "c": ["html", "<img src=\"/etc/hostname\" />"] },
+            ] }, { "t": "RawBlock", "c": ["html", "<img src=\"/etc/hostname\" />"] }],
         });
         make_inert(&mut doc);
         let text = doc.to_string();
         assert!(!text.contains("Image") && !text.contains("/etc/passwd") && !text.contains("cover-image"));
+        assert!(!text.contains("Raw") && !text.contains("/etc/hostname"), "raw markup is dropped: {text}");
+        assert_eq!(doc["blocks"][1], json!({ "t": "Para", "c": [] }));
         assert_eq!(doc["blocks"][0]["c"][0], json!({ "t": "Str", "c": FIGURE_OMITTED }));
         assert_eq!(doc["meta"].as_object().unwrap().len(), 1);
     }
 
+    fn source(ai: bool) -> Source<'static> {
+        Source { tex: TEX, bib: BIB, created_at: "2026-12-22T08:00:00.000Z", ai }
+    }
+
     #[tokio::test]
     async fn markdown_keeps_citations_the_ai_statement_and_the_date() {
-        if pandoc_missing() {
-            return;
-        }
-        let md =
-            convert(TEX, BIB, "2026-12-22T08:00:00.000Z", PLAIN_MARKDOWN, Format::find("md").unwrap()).await.unwrap();
-        let md = String::from_utf8(md).unwrap();
+        let Some(sandbox) = sandbox() else { return };
+        let markdown = Format::find("md").unwrap();
+        let md = String::from_utf8(convert(sandbox, &source(true), PLAIN_MARKDOWN, markdown).await.unwrap()).unwrap();
         assert!(md.contains("(LeCun and Bengio 2015)") && md.contains("# References\n\nLeCun, Yann"), "{md}");
         assert!(md.contains("# AI-generation statement") && md.contains("date: 2026-12-22"));
         assert!(md.contains("keywords: AI-generated text") && md.contains(FIGURE_OMITTED));
         assert!(!md.contains("bibliography:") && !md.contains("/etc/hostname"));
+
+        let by_hand = convert(sandbox, &source(false), PLAIN_MARKDOWN, markdown).await.unwrap();
+        assert!(!String::from_utf8(by_hand).unwrap().contains("keywords: AI-generated text"));
     }
 
     #[tokio::test]
     async fn word_export_cannot_embed_server_files() {
-        if pandoc_missing() {
-            return;
-        }
-        let docx = convert(TEX, BIB, "2026-12-22T08:00:00.000Z", "docx", Format::find("docx").unwrap()).await.unwrap();
+        let Some(sandbox) = sandbox() else { return };
+        let docx = convert(sandbox, &source(true), "docx", Format::find("docx").unwrap()).await.unwrap();
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(docx)).unwrap();
         let names: Vec<String> = archive.file_names().map(|name| name.unwrap().into_owned()).collect();
         assert!(names.iter().any(|n| n == "word/document.xml"));
@@ -336,7 +358,7 @@ Depth helps \citep{lecun2015}. \input{/etc/hostname} \includegraphics{/etc/hostn
 
     #[test]
     fn zip_holds_source_bibliography_and_readme() {
-        let bytes = zip(TEX, BIB, None, "Brand").unwrap();
+        let bytes = zip(TEX, BIB, None, "Brand", true).unwrap();
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let mut names: Vec<String> = archive.file_names().map(|name| name.unwrap().into_owned()).collect();
         names.sort();
@@ -344,7 +366,17 @@ Depth helps \citep{lecun2015}. \input{/etc/hostname} \includegraphics{/etc/hostn
         let mut readme = String::new();
         std::io::Read::read_to_string(&mut archive.by_name("README.txt").unwrap(), &mut readme).unwrap();
         assert!(readme.contains("Exported from Brand") && readme.contains("AI-generated text"));
-        let with_pdf = zip(TEX, BIB, Some(vec![1, 2, 3]), "Brand").unwrap();
+        let with_pdf = zip(TEX, BIB, Some(vec![1, 2, 3]), "Brand", false).unwrap();
         assert_eq!(zip::ZipArchive::new(std::io::Cursor::new(with_pdf)).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn a_version_is_ai_marked_only_if_a_model_wrote_some_of_it() {
+        let author = |idx, kind: &str| Author { idx, kind: kind.into(), label: kind.into(), model: None };
+        let authors = [author(0, "system"), author(1, "agent"), author(2, "human")];
+        let marked = |spans: &[Span]| has_ai_text(&authors, spans);
+        assert!(marked(&[(0, 10), (1, 5), (2, 3)]));
+        assert!(!marked(&[(0, 10), (2, 3)]));
+        assert!(!marked(&[(1, 0), (2, 3)]), "a model with no text left does not count");
     }
 }

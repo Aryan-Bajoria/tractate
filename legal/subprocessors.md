@@ -11,16 +11,16 @@ A sub-processor is a company that processes personal data on our behalf so that 
 
 | Name | Purpose | Location |
 |---|---|---|
-| None listed yet | The operator must list its hosting and email providers here before launch | — |
+{{subprocessors}}
 
 ## Recipients you choose or that a run contacts
 
 | Recipient | What it receives | Role |
 |---|---|---|
-| The model providers you configure: cloud services such as Anthropic, OpenAI, Google, OpenRouter or Mistral, or a model server that you run | Your thesis, paper text, notes and instructions, for the runs you select that provider for | Not our sub-processor. It acts under your own account and your own agreement with it, and bills you directly |
-| OpenAlex | Search queries derived from your thesis, when a run uses literature search. Our contact email address may be included, as the index asks | Public scholarly index. It receives the query in order to answer it |
-| Crossref | Search queries derived from your thesis, when a run uses literature search. Our contact email address may be included, as the index asks | Public scholarly index. It receives the query in order to answer it |
-| arXiv | Search queries derived from your thesis, when a run uses literature search. Our contact email address may be included, as the index asks | Public scholarly index. It receives the query in order to answer it |
+| The model providers you configure: cloud services such as Anthropic, OpenAI, Google, OpenRouter or Mistral, or a model server that you run | Your thesis, the paper text, the bibliographic records found for it, the models' notes and your instructions, for the runs you select that provider for | Not our sub-processor. It acts under your own account and your own agreement with it, and bills you directly |
+| OpenAlex | Search queries that the models write from your thesis, or the thesis text itself, when a run uses literature search | Public scholarly index. It receives the query in order to answer it |
+| Crossref | Search queries that the models write from your thesis, or the thesis text itself, when a run uses literature search. Our contact email address can be included, as Crossref asks | Public scholarly index. It receives the query in order to answer it |
+| arXiv | Search queries that the models write from your thesis, or the thesis text itself, when a run uses literature search | Public scholarly index. It receives the query in order to answer it |
 
 Each of these recipients handles what it receives under its own terms and privacy policy.
 

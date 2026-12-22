@@ -106,32 +106,35 @@ impl Ctx {
         Ok(body)
     }
 
-    /// Turns a reply into text that compiles. The model gets chances to repair
-    /// its own LaTeX; if it cannot, the text is kept and the markup is dropped.
-    pub async fn gate(&self, agent: usize, target: &Target, raw: &str) -> RunResult<String> {
+    /// Turns a reply into text that compiles. The model gets chances to repair its own LaTeX; if it cannot,
+    /// the text is kept and the markup is dropped. Returns the text and the model that last wrote it, which
+    /// is another one if the first stopped answering.
+    pub async fn gate(&self, agent: usize, target: &Target, raw: &str) -> RunResult<(usize, String)> {
+        let mut writer = agent;
         let head = self.head().await?;
         let preamble = doc::preamble(&head.tex);
         let mut body = self.clean(raw, &head, target).await?;
         for attempt in 0..=MAX_REPAIRS {
             if body.trim().is_empty() {
-                return Err(RunError::Failed(format!("{} returned no text for {}.", self.label(agent), target.title)));
+                return Err(RunError::Failed(format!("{} returned no text for {}.", self.label(writer), target.title)));
             }
             let mut problems = doc::lint(&body);
             if problems.is_empty() {
                 problems = self.app.compiler.check_body(preamble, &body).await.iter().map(describe).collect();
             }
             if problems.is_empty() {
-                return Ok(body);
+                return Ok((writer, body));
             }
             if attempt == MAX_REPAIRS {
                 break;
             }
             let view = PartView { slug: &target.slug, title: &target.title, body: &body };
-            let reply = self.ask(agent, REPAIR, Some(target), &prompts::repair(&view, &problems)).await?;
+            let reply = self.ask(writer, REPAIR, Some(target), &prompts::repair(&view, &problems)).await?;
+            writer = reply.agent;
             body = self.clean(&reply.text, &head, target).await?;
         }
         self.warn(format!("{} was reduced to plain text because its LaTeX would not compile.", target.title)).await?;
-        Ok(doc::flatten(&body))
+        Ok((writer, doc::flatten(&body)))
     }
 
     /// Asks for a part, checks it and commits it. Returns the model that wrote it.
@@ -148,9 +151,9 @@ impl Ctx {
         for k in 0..self.agents.len().min(2) {
             let reply = self.ask((agent + k) % self.agents.len(), task, Some(target), prompt).await?;
             match self.gate(reply.agent, target, &reply.text).await {
-                Ok(body) => {
-                    self.commit_part(self.author(reply.agent), target, &body, verb).await?;
-                    return Ok(reply.agent);
+                Ok((writer, body)) => {
+                    self.commit_part(self.author(writer), target, &body, verb).await?;
+                    return Ok(writer);
                 }
                 Err(RunError::Cancelled) => return Err(RunError::Cancelled),
                 Err(e) => failure = e,
@@ -159,8 +162,9 @@ impl Ctx {
         Err(failure)
     }
 
-    /// States in the paper itself that models wrote it, and which.
-    async fn label_as_ai_generated(&self) -> RunResult<()> {
+    /// States in the paper itself that models wrote it, and which. Called as soon as the paper holds model
+    /// text and again at the end, so a run that stops early still leaves a labelled paper.
+    pub async fn label_as_ai_generated(&self) -> RunResult<()> {
         let authors = self.store().authors(&self.paper.id).await?;
         let models: Vec<&str> = authors.iter().filter(|a| a.kind == "agent").map(|a| a.label.as_str()).collect();
         let sources = self.store().sources(&self.paper.id).await?.len();
@@ -198,8 +202,8 @@ impl Ctx {
     pub async fn finalize(&self, fixer: usize) -> RunResult<Summary> {
         self.phase("finalize", "Compiling the PDF").await?;
         self.label_as_ai_generated().await?;
-        if self.app.compiler.engine().is_none() {
-            self.warn("This server has no TeX engine, so the PDF could not be built or checked.").await?;
+        if let Some(problem) = self.app.compiler.problem() {
+            self.warn(format!("The PDF could not be built or checked. {problem}")).await?;
             return self.summarize().await;
         }
         for step in [Fix::Repair, Fix::Repair, Fix::Flatten, Fix::FlattenAll] {

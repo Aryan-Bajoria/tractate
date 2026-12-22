@@ -4,4 +4,5 @@ pub mod blame;
 pub mod cite;
 pub mod compile;
 pub mod doc;
+pub mod sandbox;
 pub mod unicode;

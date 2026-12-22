@@ -87,6 +87,7 @@ CREATE TABLE versions (
     spans      TEXT NOT NULL,
     words      INTEGER NOT NULL,
     created_at TEXT NOT NULL,
+    rev        INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (paper_id, seq)
 );
 

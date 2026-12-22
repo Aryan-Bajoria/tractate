@@ -26,8 +26,8 @@ We host, store, organise, transmit and delete data so that your users can hold a
 
 On your instruction, this includes:
 
-- sending thesis text, paper text, notes and instructions to the model providers your users select for a run;
-- sending search queries derived from a thesis to OpenAlex, Crossref and arXiv when a run uses literature search.
+- sending thesis text, paper text, bibliographic records, the models' notes and instructions to the model providers your users select for a run;
+- sending search queries that the models write from a thesis, or the thesis text itself, to OpenAlex, Crossref and arXiv when a run uses literature search.
 
 ## 4. Personal data and data subjects
 
@@ -39,12 +39,12 @@ On your instruction, this includes:
 
 **Types of personal data**
 
-- Account email address and password hash (Argon2id).
+- Account email address, password hash (Argon2id), and the times the account was created and last signed in.
 - Consent records: versions of the terms and privacy policy accepted and when, age confirmation, marketing choice and when it was made.
 - Session records: a hash of the session token, creation time and expiry time.
-- Model provider settings and API keys, encrypted at rest.
-- Papers: thesis, LaTeX source, bibliography, saved versions and their authors, model deliberation notes and reviews, run activity logs, token usage counts, cached PDFs.
-- Bibliographic records: titles, authors, abstracts, DOIs.
+- Model provider settings and API keys. Keys are encrypted at rest, apart from their last four characters.
+- Papers: thesis, LaTeX source, bibliography, saved versions and their authors, run records (models, settings, instructions, outcome, provider error messages, token counts), model deliberation notes and reviews, run activity logs, cached PDFs.
+- Bibliographic records: titles, authors, abstracts, DOIs, and the models' note on each source.
 
 The service is not designed for special categories of personal data or for data about criminal convictions and offences. You are responsible for whether your users enter such data.
 
@@ -84,7 +84,7 @@ We notify you without undue delay after we become aware of a personal data breac
 
 ## 11. Deletion or return
 
-When the service ends, you choose whether we delete the personal data or return it. Return is by the export tools in the service. We then delete the data from our live database. Copies in backups, where we keep them, roll off within {{backup_days}} days. We keep a copy longer only if a law that applies to us requires it.
+When the service ends, you choose whether we delete the personal data or return it. Return is by each user's own export in the service (Settings → Account → Export my data); the service has no organisation-wide export. We then delete the data from our live systems. {{backups}} We keep a copy longer only if a law that applies to us requires it.
 
 ## 12. Information and audits
 
@@ -109,11 +109,11 @@ If this addendum and the rest of the agreement conflict on the processing of per
 ## Annex 1: Security measures
 
 - Passwords are stored only as Argon2id hashes.
-- API keys are encrypted at rest with AES-256-GCM and are never shown back in full.
+- API keys are encrypted at rest with AES-256-GCM. Only their last four characters are kept readable.
 - The session cookie is HttpOnly.
-- A strict Content-Security-Policy blocks third-party scripts.
-- LaTeX is compiled without shell access.
-- Each user's data is isolated from every other user's.
+- A Content-Security-Policy allows scripts only from the service's own site.
+- LaTeX is compiled without shell access and may read and write only its own working folder.
+- Each user can reach only their own data.
 
 ## Signatures
 
