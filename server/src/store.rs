@@ -18,6 +18,10 @@ use crate::models::{
 
 pub const SYSTEM: i64 = 0;
 pub const MAX_SOURCE_BYTES: usize = 2 << 20;
+/// How many versions a paper may hold before people and new runs can add no more.
+pub const MAX_VERSIONS: i64 = 2_000;
+/// How many runs one person may have queued or running at once.
+pub const MAX_ACTIVE_RUNS: i64 = 3;
 /// A person's saves within this window replace their previous save.
 const AMEND_WINDOW: chrono::Duration = chrono::Duration::minutes(10);
 const HUMAN_LABEL: &str = "You";
@@ -330,7 +334,7 @@ impl Store {
             return self.version(paper_id, seq).await;
         }
 
-        let seq = v.seq + 1;
+        let seq = room_after(v.seq)?;
         let spans = attribute(head, tex.to_owned(), author).await?;
         let mut tx = self.db.begin().await?;
         insert_version(&mut tx, paper_id, seq, commit, tex, &bib, &spans, &now()).await?;
@@ -345,7 +349,7 @@ impl Store {
         let old = self.version(paper_id, from_seq).await?;
         let lock = self.lock_for(paper_id);
         let _held = lock.lock().await;
-        let seq = self.head(paper_id).await?.version.seq + 1;
+        let seq = room_after(self.head(paper_id).await?.version.seq)?;
         let message = format!("Restored version {from_seq}");
         let commit = Commit { author, kind: "restore", message: &message, run_id: None };
         let mut tx = self.db.begin().await?;
@@ -362,17 +366,32 @@ impl Store {
 
     // ---- runs ----
 
-    pub async fn enqueue(&self, paper_id: &str, request: &RunRequest) -> ApiResult<Run> {
+    /// Queues a run for a paper of this user's, unless they already have as many in progress as one person may.
+    pub async fn enqueue(&self, user_id: &str, paper_id: &str, request: &RunRequest) -> ApiResult<Run> {
+        room_after(self.head(paper_id).await?.version.seq)?;
         let id = new_id();
-        let inserted = sqlx::query("INSERT INTO runs (id, paper_id, kind, config, created_at) VALUES (?, ?, ?, ?, ?)")
-            .bind(&id)
-            .bind(paper_id)
-            .bind(request.kind())
-            .bind(serde_json::to_string(request).map_err(anyhow::Error::from)?)
-            .bind(now())
-            .execute(&self.db)
-            .await;
+        // The count and the insert are one statement, so requests sent together cannot all pass the check.
+        let inserted = sqlx::query(
+            "INSERT INTO runs (id, paper_id, kind, config, created_at)
+             SELECT ?1, ?2, ?3, ?4, ?5
+             WHERE (SELECT COUNT(*) FROM runs r JOIN papers p ON p.id = r.paper_id
+                    WHERE p.user_id = ?6 AND r.status IN ('queued', 'running')) < ?7",
+        )
+        .bind(&id)
+        .bind(paper_id)
+        .bind(request.kind())
+        .bind(serde_json::to_string(request).map_err(anyhow::Error::from)?)
+        .bind(now())
+        .bind(user_id)
+        .bind(MAX_ACTIVE_RUNS)
+        .execute(&self.db)
+        .await;
         match inserted {
+            Ok(done) if done.rows_affected() == 0 => {
+                return Err(AppError::RateLimited(format!(
+                    "You already have {MAX_ACTIVE_RUNS} runs in progress. Wait for one to finish, or cancel one."
+                )));
+            }
             Ok(_) => {}
             Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
                 return Err(AppError::conflict("A run is already in progress for this paper."));
@@ -410,11 +429,17 @@ impl Store {
         Ok(row.map(Into::into))
     }
 
-    /// Takes the oldest queued run for this worker. Safe across processes.
+    /// Takes a queued run for this worker: the oldest one of whoever has the fewest runs under way, so that
+    /// one person's queue cannot hold up everyone else's. Safe across processes.
     pub async fn claim(&self, worker: &str) -> ApiResult<Option<Run>> {
         let sql = format!(
             "UPDATE runs SET status = 'running', worker = ?1, started_at = ?2, heartbeat_at = ?2
-             WHERE id = (SELECT id FROM runs WHERE status = 'queued' ORDER BY created_at LIMIT 1)
+             WHERE id = (
+                SELECT r.id FROM runs r JOIN papers p ON p.id = r.paper_id
+                WHERE r.status = 'queued'
+                ORDER BY (SELECT COUNT(*) FROM runs o JOIN papers op ON op.id = o.paper_id
+                          WHERE o.status = 'running' AND op.user_id = p.user_id), r.created_at, r.rowid
+                LIMIT 1)
              RETURNING {RUN}"
         );
         let row: Option<RunRow> =
@@ -422,14 +447,11 @@ impl Store {
         Ok(row.map(Into::into))
     }
 
-    /// Records that the run is alive. Returns whether cancellation was requested.
+    /// Records that the run is alive. Returns whether it should stop: cancellation was requested, or the run
+    /// has already been ended, as happens when it was given up for dead.
     pub async fn heartbeat(&self, run_id: &str) -> ApiResult<bool> {
-        Ok(sqlx::query_scalar("UPDATE runs SET heartbeat_at = ? WHERE id = ? RETURNING cancel_requested")
-            .bind(now())
-            .bind(run_id)
-            .fetch_optional(&self.db)
-            .await?
-            .unwrap_or(true))
+        let sql = "UPDATE runs SET heartbeat_at = ? WHERE id = ? AND status = 'running' RETURNING cancel_requested";
+        Ok(sqlx::query_scalar(sql).bind(now()).bind(run_id).fetch_optional(&self.db).await?.unwrap_or(true))
     }
 
     pub async fn set_phase(&self, run_id: &str, phase: &str) -> ApiResult<()> {
@@ -462,6 +484,11 @@ impl Store {
         if ended.rows_affected() == 0 {
             return Ok(());
         }
+        self.settle(run, status, data).await
+    }
+
+    /// Sets the paper's status after its run ended, and emits the closing event.
+    async fn settle(&self, run: &Run, status: RunStatus, data: Value) -> ApiResult<()> {
         let unfinished = if status == RunStatus::Failed { "failed" } else { "empty" };
         sqlx::query(
             "UPDATE papers SET status = CASE WHEN ?1 = 'succeeded' OR final_seq IS NOT NULL THEN 'ready' ELSE ?2 END
@@ -483,12 +510,20 @@ impl Store {
 
     /// Cancels a queued run at once; asks a running one to stop.
     pub async fn request_cancel(&self, run: &Run) -> ApiResult<()> {
-        let claimed = sqlx::query("UPDATE runs SET cancel_requested = 1 WHERE id = ? AND status = 'running'")
-            .bind(&run.id)
-            .execute(&self.db)
-            .await?;
-        if claimed.rows_affected() == 0 {
-            self.finish(run, RunStatus::Cancelled, None, Value::Object(Default::default())).await?;
+        // One statement, so a worker cannot claim the run between the check and the change.
+        let ended: Option<bool> = sqlx::query_scalar(
+            "UPDATE runs SET cancel_requested = 1,
+                status = CASE status WHEN 'queued' THEN 'cancelled' ELSE status END,
+                finished_at = CASE status WHEN 'queued' THEN ?1 ELSE finished_at END
+             WHERE id = ?2 AND status IN ('queued', 'running')
+             RETURNING status = 'cancelled'",
+        )
+        .bind(now())
+        .bind(&run.id)
+        .fetch_optional(&self.db)
+        .await?;
+        if ended == Some(true) {
+            self.settle(run, RunStatus::Cancelled, Value::Object(Default::default())).await?;
         }
         Ok(())
     }
@@ -631,6 +666,16 @@ async fn attribute(base: VersionFull, tex: String, author: i64) -> ApiResult<Vec
     tokio::task::spawn_blocking(move || blame::attribute(&base.tex, &base.spans, &tex, author as u32))
         .await
         .map_err(|e| AppError::Internal(e.into()))
+}
+
+/// The number of a paper's next version, or why it can have none.
+fn room_after(head_seq: i64) -> ApiResult<i64> {
+    if head_seq >= MAX_VERSIONS {
+        return Err(AppError::Unprocessable(format!(
+            "This paper has reached its limit of {MAX_VERSIONS} versions. Export it and continue in a new paper."
+        )));
+    }
+    Ok(head_seq + 1)
 }
 
 #[allow(clippy::too_many_arguments)]

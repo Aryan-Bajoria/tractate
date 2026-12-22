@@ -12,6 +12,7 @@ use axum::http::header::COOKIE;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue};
 use chrono::Utc;
+use tokio::sync::Semaphore;
 
 use crate::config::Config;
 use crate::crypto::{random_token, token_hash};
@@ -26,7 +27,11 @@ const MAX_PASSWORD_CHARS: usize = 256;
 const MAX_FAILURES: u32 = 8;
 const LOCKOUT: Duration = Duration::from_secs(15 * 60);
 
+/// Argon2 is slow and memory-hungry on purpose, so only a few run at once and the rest wait their turn.
+static HASHING: Semaphore = Semaphore::const_new(4);
+
 pub async fn hash_password(password: String) -> ApiResult<String> {
+    let _turn = HASHING.acquire().await.map_err(|e| AppError::Internal(e.into()))?;
     tokio::task::spawn_blocking(move || Argon2::default().hash_password(password.as_bytes()).map(|h| h.to_string()))
         .await
         .map_err(|e| AppError::Internal(e.into()))?
@@ -34,6 +39,7 @@ pub async fn hash_password(password: String) -> ApiResult<String> {
 }
 
 pub async fn verify_password(password: String, hash: String) -> bool {
+    let Ok(_turn) = HASHING.acquire().await else { return false };
     tokio::task::spawn_blocking(move || {
         PasswordHash::new(&hash)
             .is_ok_and(|parsed| Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
@@ -130,48 +136,49 @@ impl FromRequestParts<AppState> for Session {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, AppError> {
-        let token = session_token(&parts.headers).ok_or(AppError::Unauthorized)?;
-        sqlx::query_as(
-            "SELECT u.id, u.email, u.created_at, u.marketing_opt_in
-             FROM sessions s JOIN users u ON u.id = s.user_id
-             WHERE s.token_hash = ? AND s.expires_at > ?",
-        )
-        .bind(token_hash(token))
-        .bind(now())
-        .fetch_optional(&app.store.db)
-        .await?
-        .map(Self)
-        .ok_or(AppError::Unauthorized)
+        signed_in(app, &parts.headers).await.map(Self)
     }
+}
+
+/// The user whose session cookie these headers carry, if that session is still open.
+pub async fn signed_in(app: &AppState, headers: &HeaderMap) -> ApiResult<User> {
+    let token = session_token(headers).ok_or(AppError::Unauthorized)?;
+    sqlx::query_as(
+        "SELECT u.id, u.email, u.created_at, u.marketing_opt_in
+         FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ? AND s.expires_at > ?",
+    )
+    .bind(token_hash(token))
+    .bind(now())
+    .fetch_optional(&app.store.db)
+    .await?
+    .ok_or(AppError::Unauthorized)
 }
 
 /// Slows password guessing: after repeated failures an email is locked out for a while.
 #[derive(Default)]
 pub struct LoginLimiter {
-    failures: Mutex<HashMap<String, (u32, Instant)>>,
+    /// Attempts since the first one in the current window, by email address.
+    attempts: Mutex<HashMap<String, (u32, Instant)>>,
 }
 
 impl LoginLimiter {
-    pub fn check(&self, email: &str) -> ApiResult<()> {
-        let mut failures = self.failures.lock().expect("limiter");
-        failures.retain(|_, (_, last)| last.elapsed() < LOCKOUT);
-        match failures.get(email) {
-            Some((count, last)) if *count >= MAX_FAILURES => {
-                let minutes = LOCKOUT.saturating_sub(last.elapsed()).as_secs().div_ceil(60);
-                Err(AppError::RateLimited(format!("Too many attempts. Try again in {minutes} minutes.")))
-            }
-            _ => Ok(()),
+    /// Counts a sign-in attempt before the password is checked, so that attempts made at the same moment
+    /// cannot all slip under the limit. A successful sign-in clears the count.
+    pub fn attempt(&self, email: &str) -> ApiResult<()> {
+        let mut attempts = self.attempts.lock().expect("limiter");
+        attempts.retain(|_, (_, first)| first.elapsed() < LOCKOUT);
+        let (count, first) = attempts.entry(email.to_owned()).or_insert((0, Instant::now()));
+        if *count >= MAX_FAILURES {
+            let minutes = LOCKOUT.saturating_sub(first.elapsed()).as_secs().div_ceil(60).max(1);
+            return Err(AppError::RateLimited(format!("Too many attempts. Try again in {minutes} minutes.")));
         }
-    }
-
-    pub fn record_failure(&self, email: &str) {
-        let mut failures = self.failures.lock().expect("limiter");
-        let entry = failures.entry(email.to_owned()).or_insert((0, Instant::now()));
-        *entry = (entry.0 + 1, Instant::now());
+        *count += 1;
+        Ok(())
     }
 
     pub fn clear(&self, email: &str) {
-        self.failures.lock().expect("limiter").remove(email);
+        self.attempts.lock().expect("limiter").remove(email);
     }
 }
 
@@ -228,12 +235,11 @@ mod tests {
     fn limiter_locks_out_after_repeated_failures_and_clears() {
         let limiter = LoginLimiter::default();
         for _ in 0..MAX_FAILURES {
-            assert!(limiter.check("a@example.org").is_ok());
-            limiter.record_failure("a@example.org");
+            assert!(limiter.attempt("a@example.org").is_ok());
         }
-        assert!(matches!(limiter.check("a@example.org"), Err(AppError::RateLimited(_))));
-        assert!(limiter.check("b@example.org").is_ok());
+        assert!(matches!(limiter.attempt("a@example.org"), Err(AppError::RateLimited(_))));
+        assert!(limiter.attempt("b@example.org").is_ok());
         limiter.clear("a@example.org");
-        assert!(limiter.check("a@example.org").is_ok());
+        assert!(limiter.attempt("a@example.org").is_ok());
     }
 }

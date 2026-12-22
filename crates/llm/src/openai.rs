@@ -30,6 +30,8 @@ pub(crate) struct OpenAi {
 }
 
 /// A failed attempt, with the wait the server asked for.
+const MAX_REPLY_BYTES: usize = 32 << 20;
+
 struct Failure {
     error: LlmError,
     retry_after: Option<Duration>,
@@ -108,7 +110,7 @@ impl OpenAi {
             .get(RETRY_AFTER)
             .and_then(|value| value.to_str().ok()?.trim().parse().ok())
             .map(Duration::from_secs);
-        let text = response.text().await.map_err(transport_error)?;
+        let text = read_capped(response).await?;
         let reply = status.is_success().then(|| serde_json::from_str(&text).ok()).flatten();
         reply.ok_or_else(|| Failure { error: reply_error(status, &text, self.api_key.as_deref()), retry_after })
     }
@@ -278,6 +280,19 @@ fn retry_delay(retry_after: Option<Duration>, attempt: u32, backoff: Duration) -
     exponential.mul_f64(0.75 + unit / 2.0).min(MAX_BACKOFF)
 }
 
+/// Reads a reply into memory, up to a size no honest reply reaches. The address is the user's to choose, so
+/// the server behind it is not trusted to stop sending.
+async fn read_capped(mut response: reqwest::Response) -> Result<String, LlmError> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+        if body.len() + chunk.len() > MAX_REPLY_BYTES {
+            return Err(LlmError::InvalidResponse("The provider sent more data than a reply can hold.".into()));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(String::from_utf8_lossy(&body).into_owned())
+}
+
 fn transport_error(error: reqwest::Error) -> LlmError {
     // The URL adds nothing the caller does not know, and its query could hold a secret.
     let error = error.without_url();
@@ -378,6 +393,15 @@ mod tests {
             .respond_with(ResponseTemplate::new(status).set_body_json(body))
             .mount(server)
             .await;
+    }
+
+    #[tokio::test]
+    async fn a_reply_that_never_stops_is_cut_off() {
+        let server = MockServer::start().await;
+        let endless = ResponseTemplate::new(200).set_body_bytes(vec![b' '; MAX_REPLY_BYTES + 1]);
+        Mock::given(method("POST")).and(path("/v1/chat/completions")).respond_with(endless).mount(&server).await;
+        let outcome = provider(&server).chat("m", &request(Effort::Default)).await;
+        assert!(matches!(outcome, Err(LlmError::InvalidResponse(_))), "{outcome:?}");
     }
 
     async fn chat_with(status: u16, body: Value) -> Result<ChatResponse, LlmError> {

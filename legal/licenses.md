@@ -29,7 +29,7 @@ The interface fonts are served from this site, not from a font service.
 
 PDFs are set in Latin Modern (GUST Font License), which is part of TeX Live.
 
-## Server components (324)
+## Server components (327)
 
 | Component | Version | License |
 | --- | --- | --- |
@@ -94,6 +94,8 @@ PDFs are set in Latin Modern (GUST Font License), which is part of TeX Live.
 | [either](https://github.com/rayon-rs/either) | 1.19.0 | MIT OR Apache-2.0 |
 | [email_address](https://github.com/johnstonskj/rust-email_address.git) | 0.2.10 | MIT OR Apache-2.0 |
 | [email-encoding](https://github.com/lettre/email-encoding) | 0.4.4 | MIT OR Apache-2.0 |
+| [enumflags2](https://github.com/meithecatte/enumflags2) | 0.7.12 | MIT OR Apache-2.0 |
+| [enumflags2_derive](https://github.com/meithecatte/enumflags2) | 0.7.12 | MIT OR Apache-2.0 |
 | [equivalent](https://github.com/indexmap-rs/equivalent) | 1.0.3 | Apache-2.0 OR MIT |
 | [errno](https://github.com/lambda-fairy/rust-errno) | 0.3.15 | MIT OR Apache-2.0 |
 | [etcetera](https://github.com/lunacookies/etcetera) | 0.11.0 | MIT OR Apache-2.0 |
@@ -159,6 +161,7 @@ PDFs are set in Latin Modern (GUST Font License), which is part of TeX Live.
 | [jni-sys-macros](https://github.com/jni-rs/jni-sys) | 0.4.1 | MIT OR Apache-2.0 |
 | [jobserver](https://github.com/rust-lang/jobserver-rs) | 0.1.36 | MIT OR Apache-2.0 |
 | [js-sys](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys) | 0.3.107 | MIT OR Apache-2.0 |
+| [landlock](https://github.com/landlock-lsm/rust-landlock) | 0.4.8 | MIT OR Apache-2.0 |
 | [lazy_static](https://github.com/rust-lang-nursery/lazy-static.rs) | 1.5.1 | MIT OR Apache-2.0 |
 | [lettre](https://github.com/lettre/lettre) | 0.11.26 | MIT |
 | [libc](https://github.com/rust-lang/libc) | 0.2.192 | MIT OR Apache-2.0 |

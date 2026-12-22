@@ -92,9 +92,11 @@ async fn sign_in_out_and_lockout() {
     assert_eq!(server.as_user(&second).get("/api/me").await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(server.as_user(&first).get("/api/me").await.status, StatusCode::OK, "other sessions stay signed in");
 
-    for _ in 0..8 {
-        login("user@example.org", "wrong password!").await;
-    }
+    // Guesses sent at the same moment are counted before any password is checked, so none slip through.
+    let guesses = (0..30).map(|_| login("user@example.org", "wrong password!"));
+    let checked =
+        futures::future::join_all(guesses).await.iter().filter(|r| r.status == StatusCode::UNAUTHORIZED).count();
+    assert_eq!(checked, 8, "only the allowed number of attempts reach the password check");
     let locked = login("user@example.org", PASSWORD).await;
     assert_eq!((locked.status, locked.error_code().as_str()), (StatusCode::TOO_MANY_REQUESTS, "rate_limited"));
 }

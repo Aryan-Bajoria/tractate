@@ -1,5 +1,6 @@
 //! Secrets at rest and signed tokens, all derived from one server key.
 
+use std::io::ErrorKind;
 use std::path::Path;
 
 use aes_gcm::aead::{Aead, Generate, KeyInit};
@@ -27,11 +28,13 @@ impl Crypto {
                 let path = data_dir.join(KEY_FILE);
                 match std::fs::read_to_string(&path) {
                     Ok(key) => key,
-                    Err(_) => {
+                    Err(e) if e.kind() == ErrorKind::NotFound => {
                         let key = STANDARD.encode(rand::random::<[u8; 32]>());
                         write_private(&path, &key)?;
                         key
                     }
+                    // A new key here would replace the old one and leave every stored API key unreadable.
+                    Err(e) => anyhow::bail!("could not read the key file {}: {e}", path.display()),
                 }
             }
         };
@@ -142,6 +145,16 @@ mod tests {
         assert_eq!(mode & 0o777, 0o600);
         assert!(Crypto::load(Some("too-short"), dir.path()).is_err());
         assert!(Crypto::load(Some(&STANDARD.encode([7u8; 32])), dir.path()).is_ok());
+    }
+
+    #[test]
+    fn a_key_file_that_cannot_be_read_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE);
+        std::fs::write(&path, [0xff, 0xfe]).unwrap();
+        let error = Crypto::load(None, dir.path()).err().expect("an unreadable key stops the server");
+        assert!(error.to_string().contains("could not read the key file"), "{error}");
+        assert_eq!(std::fs::read(&path).unwrap(), [0xff, 0xfe]);
     }
 
     #[test]

@@ -9,7 +9,8 @@ mixed freely in one paper.
 
 ## Run it
 
-You need Rust 1.94+, Node 22+, a TeX distribution with `pdflatex` and `bibtex`, and `pandoc` for the non-PDF export formats.
+You need Rust 1.94+, Node 22+, a TeX distribution with `pdflatex` and `bibtex`, and `pandoc` for the non-PDF export
+formats. PDF builds and conversions need Linux 5.13 or later, whose kernel can confine them (see [Security](#security)).
 
 ```bash
 cd web && npm ci && npm run build && cd ..
@@ -103,15 +104,32 @@ networked database.
   `https://`; only a hash of the session token is stored.
 - Provider API keys are encrypted at rest (AES-256-GCM) with a key from `SECRET_KEY` or `DATA_DIR/secret.key`. They are
   never returned by the API or included in data exports.
-- LaTeX runs with shell escape off, in a temporary directory, with file access restricted to it, a time limit and
-  resource limits. `pdflatex` and `bibtex` are started directly; no build driver or shell sees a file name from a paper.
+- A paper's LaTeX is untrusted input. `pdflatex`, `bibtex` and `pandoc` are started directly, so no shell or build
+  driver sees a file name from a paper, with shell escape off, an empty environment, and limits on time, memory and
+  output. The Linux kernel (Landlock) confines them to their own temporary folder plus read-only system directories,
+  with no network. Where the kernel cannot do that (before Linux 5.13, on other systems, or in a container runtime that
+  blocks Landlock), PDF builds and conversions are switched off and the interface says so. `ALLOW_UNCONFINED_BUILDS=true`
+  runs them anyway; then a paper can read any file the server can, so use it only where every account is trusted.
+- Each account is limited to 500 papers, 2,000 versions of a paper, 2 MB of source per version, three runs queued or
+  running, one PDF build at a time and twelve open event streams. Queued runs are handed out in turn, so one person's
+  backlog does not delay everyone else's.
 - Provider addresses on private networks are refused unless `ALLOW_PRIVATE_PROVIDER_HOSTS=true`.
 - The page loads nothing from other sites. A Content-Security-Policy that allows scripts only from the site itself is
   set on every response.
 - A backup that holds both the database and `secret.key` can decrypt the stored API keys. Keep the key apart from the
   database backups, or pass it as `SECRET_KEY`.
 
-Run it behind a reverse proxy that terminates TLS, and set `PUBLIC_URL` to the `https://` address.
+A reverse proxy is required, not optional. The server refuses to start with a `PUBLIC_URL` that is neither a loopback
+address nor `https://`, and it sets no connection limits or timeouts for slow clients itself. Run it behind a proxy
+(Caddy, nginx) that terminates TLS, limits connections and request rates per address, and times out idle connections.
+
+Known limits of the built-in protections:
+
+- Eight wrong passwords lock sign-in for that email address for fifteen minutes. Someone who knows an address can keep
+  its owner locked out. Rate limiting by network address is left to the proxy, because the server stores no addresses.
+- Sign-up says when an email address already has an account. There is no email verification, no password reset by
+  email (`tractate set-password` does it), and no second factor.
+- Storage is limited by the counts above, not by bytes. Watch the disk that holds `DATA_DIR`.
 
 ## Before you open it to the public
 

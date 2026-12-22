@@ -24,6 +24,8 @@ pub const PDF_CACHE: &str = "pdf-cache";
 const CONVERSIONS_AT_ONCE: usize = 2;
 /// Requests one person may have waiting for their turn to build.
 const MAX_WAITING_BUILDS: usize = 4;
+/// Event streams one person may hold open: enough for a paper in each of many browser tabs.
+const MAX_STREAMS: usize = 12;
 
 /// One PDF build or conversion at a time for each person, so that nobody can occupy every slot.
 #[derive(Default)]
@@ -47,6 +49,42 @@ impl Turns {
     }
 }
 
+/// Counts each person's open event streams, so that held-open connections cannot pile up without limit.
+#[derive(Default, Clone)]
+pub struct Streams(Arc<Mutex<HashMap<String, usize>>>);
+
+/// A place among a person's open streams, given back when dropped.
+pub struct OpenStream {
+    streams: Streams,
+    user_id: String,
+}
+
+impl Streams {
+    pub fn open(&self, user_id: &str) -> ApiResult<OpenStream> {
+        let mut open = self.0.lock().unwrap();
+        let count = open.entry(user_id.to_owned()).or_default();
+        if *count >= MAX_STREAMS {
+            return Err(AppError::RateLimited(
+                "Too many windows are following your papers. Close one and reload.".into(),
+            ));
+        }
+        *count += 1;
+        Ok(OpenStream { streams: self.clone(), user_id: user_id.to_owned() })
+    }
+}
+
+impl Drop for OpenStream {
+    fn drop(&mut self) {
+        let mut open = self.streams.0.lock().unwrap();
+        if let Some(count) = open.get_mut(&self.user_id) {
+            *count -= 1;
+            if *count == 0 {
+                open.remove(&self.user_id);
+            }
+        }
+    }
+}
+
 pub struct App {
     pub cfg: Config,
     pub store: Store,
@@ -56,6 +94,7 @@ pub struct App {
     pub compiler: Compiler,
     pub conversions: Semaphore,
     pub turns: Turns,
+    pub streams: Streams,
     pub legal: Legal,
     pub limiter: LoginLimiter,
     pub researcher: Researcher,
@@ -111,6 +150,7 @@ impl App {
             compiler: Compiler::new(sandbox, Some(cache), cfg.latex_timeout, compiles_at_once),
             conversions: Semaphore::new(CONVERSIONS_AT_ONCE),
             turns: Turns::default(),
+            streams: Streams::default(),
             legal: Legal::load(&cfg)?,
             limiter: LoginLimiter::default(),
             researcher: Researcher::new(cfg.research.clone()),

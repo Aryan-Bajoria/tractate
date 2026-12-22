@@ -83,7 +83,8 @@ The server fills these from its configuration. Use only these. A site with a pub
 
 **Transport security**
 
-- [ ] Serve the site over HTTPS only. The templates make no statement about encryption in transit, because that depends on your configuration.
+- [ ] Serve the site over HTTPS only; the server refuses a public `PUBLIC_URL` that is not `https://`. The templates make no statement about encryption in transit, because that depends on your reverse proxy.
+- [ ] Leave `ALLOW_UNCONFINED_BUILDS` off. `privacy.md` and `dpa.md` say that LaTeX may read and write only its own working folder, which is true only while the kernel confines it. If you turn the setting on, take that sentence out of both.
 
 **Analytics, if you enable it**
 

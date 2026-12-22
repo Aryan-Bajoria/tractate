@@ -114,7 +114,7 @@ impl Config {
             return Err("ANALYTICS_SCRIPT_URL must be a path on this site, such as /stats/script.js".into());
         }
 
-        Ok(Self {
+        let cfg = Self {
             public_url,
             bind: bind.parse().map_err(|_| format!("BIND is not an address: {bind}"))?,
             data_dir: text("DATA_DIR").unwrap_or_else(|| "data".into()).into(),
@@ -163,7 +163,15 @@ impl Config {
             worker: flag("WORKER", true)?,
             legal_dir: text("LEGAL_DIR").map(PathBuf::from),
             demo_delay: parse("DEMO_DELAY_MS", text("DEMO_DELAY_MS"), 300).map(Duration::from_millis)?,
-        })
+        };
+        if !cfg.is_local() && !cfg.is_https() {
+            return Err(format!(
+                "PUBLIC_URL ({}) must start with https:// unless it is a loopback address: over plain HTTP, \
+                 passwords and session cookies can be read on the way",
+                cfg.public_url
+            ));
+        }
+        Ok(cfg)
     }
 
     pub fn is_https(&self) -> bool {
@@ -220,17 +228,24 @@ mod tests {
     }
 
     #[test]
-    fn only_loopback_addresses_are_local() {
+    fn only_loopback_addresses_are_local_and_the_rest_need_https() {
         for (url, local) in [
             ("http://localhost:8787", true),
             ("http://127.0.0.1", true),
             ("http://[::1]:9000/", true),
             ("https://papers.example", false),
-            ("http://localhost.example.com", false),
-            ("http://127.0.0.10", false),
+            ("https://localhost.example.com", false),
+            ("https://127.0.0.10", false),
         ] {
             assert_eq!(load(&[("PUBLIC_URL", url)]).unwrap().is_local(), local, "{url}");
         }
+        for url in ["http://papers.example", "http://localhost.example.com", "http://127.0.0.10"] {
+            assert!(load(&[("PUBLIC_URL", url)]).unwrap_err().contains("https://"), "{url}");
+        }
+        assert!(
+            load(&[("BIND", "0.0.0.0:8787")]).unwrap_err().contains("PUBLIC_URL"),
+            "a public bind needs an address"
+        );
     }
 
     #[test]

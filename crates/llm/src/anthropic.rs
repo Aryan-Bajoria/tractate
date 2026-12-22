@@ -9,11 +9,20 @@ use anthropic::types::messages::{
 use anthropic::types::models::ModelListParams;
 use anthropic::{Client, Error};
 use async_trait::async_trait;
+use std::time::Duration;
 
 use crate::{ChatRequest, ChatResponse, Effort, LlmError, Provider, ProviderConfig, Usage, error_text, guard};
 
+/// A reply may take this many times the wait allowed for any one part of it.
+const WHOLE_REPLY_FACTOR: u32 = 6;
+/// More stream events than a reply of the largest size produces.
+const MAX_EVENTS: usize = 2_000_000;
+
 pub(crate) struct Anthropic {
     client: Client,
+    /// The longest a whole reply may take. The address is the user's to choose, so the server behind it is
+    /// not trusted to finish.
+    deadline: Duration,
 }
 
 impl Anthropic {
@@ -32,7 +41,7 @@ impl Anthropic {
             builder = builder.api_key(key.as_str());
         }
         let client = builder.build().map_err(|error| LlmError::BadRequest(error.to_string()))?;
-        Ok(Self { client })
+        Ok(Self { client, deadline: cfg.timeout * WHOLE_REPLY_FACTOR })
     }
 
     fn error(&self, error: impl Into<Error>) -> LlmError {
@@ -71,9 +80,22 @@ impl Provider for Anthropic {
             }
         }
         // No server-side `fallbacks`: a silent model switch would falsify who wrote each sentence.
-        let stream = self.client.messages().create_stream(params).accumulate();
-        let stream = stream.await.map_err(|error| self.error(error))?;
-        let message = stream.final_message().await.map_err(|error| self.error(error))?;
+        let too_much = || LlmError::InvalidResponse("The provider sent more data than a reply can hold.".into());
+        let reply = async {
+            let stream = self.client.messages().create_stream(params).accumulate();
+            let mut stream = stream.await.map_err(|error| self.error(error))?;
+            let mut events = 0;
+            while stream.try_next().await.map_err(|error| self.error(error))?.is_some() {
+                events += 1;
+                if events > MAX_EVENTS {
+                    return Err(too_much());
+                }
+            }
+            stream.final_message().await.map_err(|error| self.error(error))
+        };
+        let message = tokio::time::timeout(self.deadline, reply)
+            .await
+            .map_err(|_| LlmError::Unavailable("The provider did not finish its reply in time.".into()))??;
         to_response(&message)
     }
 

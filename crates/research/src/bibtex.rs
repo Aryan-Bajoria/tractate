@@ -140,15 +140,16 @@ fn field_text(raw: &str) -> String {
     collapse_ws(&escaped.replace(r"\{", r"\textbraceleft{}").replace(r"\}", r"\textbraceright{}"))
 }
 
-/// A DOI is written as it is; one that could unbalance the entry is left out.
 fn is_doi_link(link: &str) -> bool {
     ["https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/"]
         .iter()
         .any(|prefix| link.starts_with(prefix))
 }
 
+/// A DOI is written as it is, so one with a character TeX acts on is left out. That includes `^`: TeX reads
+/// `^^7d` as a closing brace, which would let an index record end the field and add commands of its own.
 fn is_literal_safe(doi: &str) -> bool {
-    doi.chars().all(|c| c.is_ascii_graphic() && !r"{}\".contains(c))
+    doi.chars().all(|c| c.is_ascii_graphic() && !r"{}\^%&$".contains(c))
 }
 
 /// A URL stays literal: `_`, `~` and `&` are fine inside `\url`, while `%`
@@ -468,6 +469,24 @@ mod tests {
         assert!(odd.contains(r"  url = {https://example.org/~user/a_b?x=1&y=2\#frag\%20ment\%7B\%7D},"), "{odd}");
 
         assert!(!with("10.1/a{b", "https://example.org").contains("doi"));
+    }
+
+    #[test]
+    fn an_index_record_cannot_smuggle_tex_commands_into_the_bibliography() {
+        let hostile = "10.1234/x^^7d^^5cinput^^7b/etc/passwd^^7d";
+        let located = Source {
+            doi: Some(hostile.into()),
+            url: Some(format!("https://doi.org/{hostile}")),
+            venue: Some("Journal^^7d^^5cinput".into()),
+            ..source("Ann^^7d Lee", None, "A title^^7d^^5cinput^^7b/etc/passwd^^7d")
+        };
+        let bib = to_bibtex(&[located]);
+        assert!(!bib.contains("^^"), "TeX would read ^^7d as a closing brace: {bib}");
+        assert!(!bib.contains("doi ="), "{bib}");
+        for unsafe_doi in ["10.1/a%b", "10.1/a&b", "10.1/a$b", "10.1/a^b"] {
+            let entry = to_bibtex(&[Source { doi: Some(unsafe_doi.into()), ..source("Ann Lee", None, "T") }]);
+            assert!(!entry.contains("doi ="), "{unsafe_doi} would not survive TeX: {entry}");
+        }
     }
 
     const HOSTILE: [&str; 13] = [

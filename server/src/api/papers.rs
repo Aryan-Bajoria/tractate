@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -14,16 +14,17 @@ use futures::stream::{self, Stream};
 use serde::Deserialize;
 use serde_json::json;
 use tex::doc;
+use tokio::sync::watch;
 
 use super::Body;
-use crate::auth::Session;
+use crate::auth::{self, Session};
 use crate::error::{ApiResult, AppError};
 use crate::export::{self, Format};
 use crate::models::{
-    CompileResult, Diff, Note, PaperDetail, PaperSummary, Run, RunRequest, SaveVersionRequest, Section, Source,
-    Version, VersionFull,
+    CompileResult, Diff, Note, PaperDetail, PaperSummary, Run, RunEvent, RunRequest, SaveVersionRequest, Section,
+    Source, Version, VersionFull,
 };
-use crate::state::AppState;
+use crate::state::{AppState, OpenStream};
 use crate::store::MAX_SOURCE_BYTES;
 use crate::{retention, swarm};
 
@@ -36,6 +37,9 @@ const WORD_RANGE: std::ops::RangeInclusive<u32> = 300..=15_000;
 const EVENT_BATCH: i64 = 200;
 /// How often the stream looks for events written by a worker in another process.
 const EVENT_POLL: Duration = Duration::from_secs(2);
+/// How often an open stream checks that its reader is still signed in and still has the paper.
+const RECHECK_ACCESS: Duration = Duration::from_secs(30);
+const MAX_MESSAGE_CHARS: usize = 200;
 const BUSY: &str = "The models are working on this paper. Wait for the run to finish, or cancel it.";
 
 type Owned = (State<AppState>, Session, Path<String>);
@@ -166,6 +170,9 @@ pub async fn save(
     app.store.paper(&me.id, &id).await?;
     if req.tex.len() > MAX_SOURCE_BYTES || req.bib.as_ref().is_some_and(|b| b.len() > MAX_SOURCE_BYTES) {
         return Err(AppError::bad("The source is too large to save."));
+    }
+    if req.message.as_ref().is_some_and(|m| m.chars().count() > MAX_MESSAGE_CHARS) {
+        return Err(AppError::bad(format!("Describe the change in at most {MAX_MESSAGE_CHARS} characters.")));
     }
     ensure_idle(&app, &id).await?;
     let before = app.store.head(&id).await?;
@@ -349,7 +356,7 @@ pub async fn start_run(
 ) -> ApiResult<Json<Run>> {
     app.store.paper(&me.id, &id).await?;
     validate(&app, &me.id, &id, &request).await?;
-    let run = app.store.enqueue(&id, &request).await?;
+    let run = app.store.enqueue(&me.id, &id, &request).await?;
     app.hub.wake();
     Ok(Json(run))
 }
@@ -365,7 +372,17 @@ pub struct EventsQuery {
     after: Option<i64>,
 }
 
+/// A reader of a paper's events: where it has got to, and its place among the person's open streams.
+struct Following {
+    after: i64,
+    wake: watch::Receiver<i64>,
+    queue: VecDeque<RunEvent>,
+    checked: Instant,
+    _open: OpenStream,
+}
+
 /// Replays stored events after the given id, then stays open and sends new ones as they are written.
+/// It ends once the person has signed out or the paper is no longer theirs.
 pub async fn events(
     (State(app), Session(me), Path(id)): Owned,
     Query(q): Query<EventsQuery>,
@@ -373,22 +390,31 @@ pub async fn events(
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
     app.store.paper(&me.id, &id).await?;
     let resumed = headers.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
-    let after: i64 = q.after.or(resumed).unwrap_or(0);
-    let state = (after, app.store.watch_events(), VecDeque::new());
-    let stream = stream::unfold(state, move |(mut after, mut wake, mut queue)| {
-        let (app, id) = (app.clone(), id.clone());
+    let following = Following {
+        after: q.after.or(resumed).unwrap_or(0),
+        wake: app.store.watch_events(),
+        queue: VecDeque::new(),
+        checked: Instant::now(),
+        _open: app.streams.open(&me.id)?,
+    };
+    let stream = stream::unfold(following, move |mut f| {
+        let (app, id, headers) = (app.clone(), id.clone(), headers.clone());
         async move {
             loop {
-                if let Some(event) = queue.pop_front() {
-                    let event: crate::models::RunEvent = event;
-                    after = event.id;
+                if let Some(event) = f.queue.pop_front() {
+                    f.after = event.id;
                     let message = Event::default().id(event.id.to_string()).data(json!(event).to_string());
-                    return Some((Ok(message), (after, wake, queue)));
+                    return Some((Ok(message), f));
                 }
-                match app.store.events_after(&id, after, EVENT_BATCH).await {
-                    Ok(batch) if !batch.is_empty() => queue.extend(batch),
+                if f.checked.elapsed() >= RECHECK_ACCESS {
+                    let me = auth::signed_in(&app, &headers).await.ok()?;
+                    app.store.paper(&me.id, &id).await.ok()?;
+                    f.checked = Instant::now();
+                }
+                match app.store.events_after(&id, f.after, EVENT_BATCH).await {
+                    Ok(batch) if !batch.is_empty() => f.queue.extend(batch),
                     Ok(_) => {
-                        let _ = tokio::time::timeout(EVENT_POLL, wake.changed()).await;
+                        let _ = tokio::time::timeout(EVENT_POLL, f.wake.changed()).await;
                     }
                     Err(_) => return None,
                 }

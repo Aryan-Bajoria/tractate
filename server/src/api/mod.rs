@@ -158,8 +158,11 @@ fn is_same_origin(cfg: &Config, method: &Method, headers: &HeaderMap) -> bool {
         // Browsers always send Origin on cross-site writes; other clients carry no ambient cookie.
         None => true,
         Some(origin) => {
-            let host = origin.split_once("://").map(|(_, host)| host);
-            origin == cfg.public_url || (host.is_some() && host == text(HOST))
+            // A page served over plain HTTP at this host is not this site when the site is HTTPS.
+            let is_this_host = origin
+                .split_once("://")
+                .is_some_and(|(scheme, host)| Some(host) == text(HOST) && (scheme == "https" || !cfg.is_https()));
+            origin == cfg.public_url || is_this_host
         }
     }
 }
@@ -231,8 +234,12 @@ mod tests {
         assert!(is_same_origin(&cfg, &Method::GET, &headers(&[("origin", "https://evil.example")])));
         assert!(post(&[]), "non-browser clients send no Origin");
         assert!(post(&[("origin", "https://papers.example")]));
-        assert!(post(&[("origin", "http://localhost:5173"), ("host", "localhost:5173")]));
+        let local = config(&[]);
+        let dev = headers(&[("origin", "http://localhost:5173"), ("host", "localhost:5173")]);
+        assert!(is_same_origin(&local, &Method::POST, &dev), "the development proxy keeps working");
         assert!(!post(&[("origin", "https://evil.example"), ("host", "papers.example")]));
+        assert!(post(&[("origin", "https://papers.example:8443"), ("host", "papers.example:8443")]));
+        assert!(!post(&[("origin", "http://papers.example"), ("host", "papers.example")]), "plain HTTP is not us");
         assert!(!post(&[("origin", "null")]));
         assert!(!post(&[("sec-fetch-site", "cross-site")]));
         assert!(!post(&[("sec-fetch-site", "same-site"), ("origin", "https://papers.example")]));

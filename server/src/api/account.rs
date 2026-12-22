@@ -130,7 +130,7 @@ pub struct Login {
 
 pub async fn login(State(app): State<AppState>, Body(req): Body<Login>) -> ApiResult<Response> {
     let email = auth::normalize_email(&req.email).map_err(|_| AppError::WrongLogin)?;
-    app.limiter.check(&email)?;
+    app.limiter.attempt(&email)?;
     let found: Option<(String, String)> = sqlx::query_as("SELECT id, password_hash FROM users WHERE email = ?")
         .bind(&email)
         .fetch_optional(&app.store.db)
@@ -146,10 +146,7 @@ pub async fn login(State(app): State<AppState>, Body(req): Body<Login>) -> ApiRe
             let cookie = auth::start_session(&app, &id).await?;
             Ok(([(SET_COOKIE, cookie)], profile(&app, &id).await?).into_response())
         }
-        None => {
-            app.limiter.record_failure(&email);
-            Err(AppError::WrongLogin)
-        }
+        None => Err(AppError::WrongLogin),
     }
 }
 
