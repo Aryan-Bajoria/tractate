@@ -1,0 +1,239 @@
+//! Passwords, sessions and the signed-in user extractor.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use argon2::Argon2;
+use argon2::password_hash::phc::PasswordHash;
+use argon2::password_hash::{PasswordHasher, PasswordVerifier};
+use axum::extract::FromRequestParts;
+use axum::http::header::COOKIE;
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderValue};
+use chrono::Utc;
+
+use crate::config::Config;
+use crate::crypto::{random_token, token_hash};
+use crate::db::{now, stamp};
+use crate::error::{ApiResult, AppError};
+use crate::models::User;
+use crate::state::AppState;
+
+pub const COOKIE_NAME: &str = "sid";
+pub const MIN_PASSWORD_CHARS: usize = 10;
+const MAX_PASSWORD_CHARS: usize = 256;
+const MAX_FAILURES: u32 = 8;
+const LOCKOUT: Duration = Duration::from_secs(15 * 60);
+
+pub async fn hash_password(password: String) -> ApiResult<String> {
+    tokio::task::spawn_blocking(move || Argon2::default().hash_password(password.as_bytes()).map(|h| h.to_string()))
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("password hashing failed: {e}")))
+}
+
+pub async fn verify_password(password: String, hash: String) -> bool {
+    tokio::task::spawn_blocking(move || {
+        PasswordHash::new(&hash)
+            .is_ok_and(|parsed| Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// Checked when the email is unknown, so the reply takes as long as a wrong password does.
+pub async fn dummy_hash() -> String {
+    static HASH: OnceLock<String> = OnceLock::new();
+    if let Some(hash) = HASH.get() {
+        return hash.clone();
+    }
+    let hash = hash_password(random_token()).await.unwrap_or_default();
+    HASH.get_or_init(|| hash).clone()
+}
+
+/// A trimmed, lower-cased address, if it has the shape of one.
+pub fn normalize_email(raw: &str) -> ApiResult<String> {
+    let email = raw.trim().to_lowercase();
+    let valid = email.len() <= 254
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control())
+        && email.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty()
+                && !domain.contains('@')
+                && domain.split('.').count() >= 2
+                && domain.split('.').all(|p| !p.is_empty())
+        });
+    if valid { Ok(email) } else { Err(AppError::bad("Enter a valid email address.")) }
+}
+
+pub fn check_password(password: &str) -> ApiResult<()> {
+    match password.chars().count() {
+        n if n < MIN_PASSWORD_CHARS => {
+            Err(AppError::bad(format!("Use a password of at least {MIN_PASSWORD_CHARS} characters.")))
+        }
+        n if n > MAX_PASSWORD_CHARS => {
+            Err(AppError::bad(format!("Use a password of at most {MAX_PASSWORD_CHARS} characters.")))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Starts a session and returns the `Set-Cookie` value that carries it.
+pub async fn start_session(app: &AppState, user_id: &str) -> ApiResult<HeaderValue> {
+    let token = random_token();
+    let lifetime = chrono::Duration::days(app.cfg.session_days);
+    sqlx::query("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
+        .bind(token_hash(&token))
+        .bind(user_id)
+        .bind(now())
+        .bind(stamp(Utc::now() + lifetime))
+        .execute(&app.store.db)
+        .await?;
+    // The time of the last sign-in is what the inactive-account limit counts from.
+    sqlx::query("UPDATE users SET last_seen_at = ? WHERE id = ?")
+        .bind(now())
+        .bind(user_id)
+        .execute(&app.store.db)
+        .await?;
+    Ok(cookie(&app.cfg, &token, lifetime.num_seconds()))
+}
+
+pub async fn end_session(app: &AppState, headers: &HeaderMap) -> ApiResult<HeaderValue> {
+    if let Some(token) = session_token(headers) {
+        sqlx::query("DELETE FROM sessions WHERE token_hash = ?").bind(token_hash(token)).execute(&app.store.db).await?;
+    }
+    Ok(cookie(&app.cfg, "", 0))
+}
+
+fn cookie(cfg: &Config, token: &str, max_age: i64) -> HeaderValue {
+    let secure = if cfg.is_https() { "; Secure" } else { "" };
+    let value = format!("{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}");
+    HeaderValue::from_str(&value).expect("cookie is ASCII")
+}
+
+fn session_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(name, _)| *name == COOKIE_NAME)
+        .map(|(_, token)| token)
+        .filter(|token| !token.is_empty())
+}
+
+/// The signed-in user. Handlers that take this reject anonymous requests with 401.
+pub struct Session(pub User);
+
+impl FromRequestParts<AppState> for Session {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, AppError> {
+        let token = session_token(&parts.headers).ok_or(AppError::Unauthorized)?;
+        sqlx::query_as(
+            "SELECT u.id, u.email, u.created_at, u.marketing_opt_in
+             FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.token_hash = ? AND s.expires_at > ?",
+        )
+        .bind(token_hash(token))
+        .bind(now())
+        .fetch_optional(&app.store.db)
+        .await?
+        .map(Self)
+        .ok_or(AppError::Unauthorized)
+    }
+}
+
+/// Slows password guessing: after repeated failures an email is locked out for a while.
+#[derive(Default)]
+pub struct LoginLimiter {
+    failures: Mutex<HashMap<String, (u32, Instant)>>,
+}
+
+impl LoginLimiter {
+    pub fn check(&self, email: &str) -> ApiResult<()> {
+        let mut failures = self.failures.lock().expect("limiter");
+        failures.retain(|_, (_, last)| last.elapsed() < LOCKOUT);
+        match failures.get(email) {
+            Some((count, last)) if *count >= MAX_FAILURES => {
+                let minutes = LOCKOUT.saturating_sub(last.elapsed()).as_secs().div_ceil(60);
+                Err(AppError::RateLimited(format!("Too many attempts. Try again in {minutes} minutes.")))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub fn record_failure(&self, email: &str) {
+        let mut failures = self.failures.lock().expect("limiter");
+        let entry = failures.entry(email.to_owned()).or_insert((0, Instant::now()));
+        *entry = (entry.0 + 1, Instant::now());
+    }
+
+    pub fn clear(&self, email: &str) {
+        self.failures.lock().expect("limiter").remove(email);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn passwords_verify_only_against_their_own_hash() {
+        let hash = hash_password("correct horse battery".into()).await.unwrap();
+        assert!(hash.starts_with("$argon2id$"));
+        assert!(verify_password("correct horse battery".into(), hash.clone()).await);
+        assert!(!verify_password("wrong".into(), hash).await);
+        assert!(!verify_password("anything".into(), "not a hash".into()).await);
+        assert!(!verify_password("anything".into(), dummy_hash().await).await);
+    }
+
+    #[test]
+    fn emails_are_normalized_and_validated() {
+        assert_eq!(normalize_email("  Ada@Example.ORG ").unwrap(), "ada@example.org");
+        for bad in
+            ["", "ada", "@example.org", "ada@", "ada@example", "a b@example.org", "a@b@example.org", "a@example..org"]
+        {
+            assert!(normalize_email(bad).is_err(), "{bad:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn password_length_is_bounded() {
+        assert!(check_password("short").is_err());
+        assert!(check_password("ten chars!").is_ok());
+        assert!(check_password(&"x".repeat(MAX_PASSWORD_CHARS + 1)).is_err());
+    }
+
+    #[test]
+    fn cookie_is_http_only_and_secure_on_https() {
+        let load = |url: &str| Config::load(&|name| (name == "PUBLIC_URL").then(|| url.to_owned())).unwrap();
+        let plain = cookie(&load("http://localhost:8787"), "tok", 60);
+        assert_eq!(plain, "sid=tok; Path=/; HttpOnly; SameSite=Lax; Max-Age=60");
+        assert!(cookie(&load("https://papers.example"), "tok", 60).to_str().unwrap().ends_with("; Secure"));
+    }
+
+    #[test]
+    fn session_token_is_read_from_the_cookie_header() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(session_token(&headers), None);
+        headers.insert(COOKIE, HeaderValue::from_static("theme=dark; sid=abc123; other=1"));
+        assert_eq!(session_token(&headers), Some("abc123"));
+        headers.insert(COOKIE, HeaderValue::from_static("sid="));
+        assert_eq!(session_token(&headers), None);
+    }
+
+    #[test]
+    fn limiter_locks_out_after_repeated_failures_and_clears() {
+        let limiter = LoginLimiter::default();
+        for _ in 0..MAX_FAILURES {
+            assert!(limiter.check("a@example.org").is_ok());
+            limiter.record_failure("a@example.org");
+        }
+        assert!(matches!(limiter.check("a@example.org"), Err(AppError::RateLimited(_))));
+        assert!(limiter.check("b@example.org").is_ok());
+        limiter.clear("a@example.org");
+        assert!(limiter.check("a@example.org").is_ok());
+    }
+}

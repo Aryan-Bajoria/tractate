@@ -1,0 +1,1035 @@
+{
+ "status": "ok",
+ "message-type": "work-list",
+ "message-version": "1.0.0",
+ "message": {
+  "facets": {},
+  "total-results": 14,
+  "items": [
+   {
+    "DOI": "10.1038/s42256-024-00832-8",
+    "title": [
+     "Augmenting large language models with chemistry tools"
+    ],
+    "author": [
+     {
+      "given": "Andres",
+      "family": "M. Bran",
+      "sequence": "first",
+      "affiliation": []
+     },
+     {
+      "given": "Sam",
+      "family": "Cox",
+      "sequence": "additional",
+      "affiliation": []
+     },
+     {
+      "ORCID": "https://orcid.org/0000-0003-0310-0851",
+      "authenticated-orcid": false,
+      "given": "Oliver",
+      "family": "Schilter",
+      "sequence": "additional",
+      "affiliation": []
+     },
+     {
+      "given": "Carlo",
+      "family": "Baldassari",
+      "sequence": "additional",
+      "affiliation": []
+     },
+     {
+      "ORCID": "https://orcid.org/0000-0002-6647-3965",
+      "authenticated-orcid": false,
+      "given": "Andrew D.",
+      "family": "White",
+      "sequence": "additional",
+      "affiliation": []
+     },
+     {
+      "ORCID": "https://orcid.org/0000-0003-3046-6576",
+      "authenticated-orcid": false,
+      "given": "Philippe",
+      "family": "Schwaller",
+      "sequence": "additional",
+      "affiliation": []
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2024,
+       5,
+       8
+      ]
+     ]
+    },
+    "published-online": {
+     "date-parts": [
+      [
+       2024,
+       5,
+       8
+      ]
+     ]
+    },
+    "container-title": [
+     "Nature Machine Intelligence"
+    ],
+    "volume": "6",
+    "issue": "5",
+    "page": "525-535",
+    "type": "journal-article",
+    "abstract": "<jats:title>Abstract</jats:title><jats:p>Large language models (LLMs) have shown strong performance in tasks across domains but struggle with chemistry-related problems. These models also lack access to external knowledge sources, limiting their usefulness in scientific applications. We introduce ChemCrow, an LLM chemistry agent designed to accomplish tasks across organic synthesis, drug discovery and materials design. By integrating 18 expert-designed tools and using GPT-4 as the LLM, ChemCrow augments the LLM performance in chemistry, and new capabilities emerge. Our agent autonomously planned and executed the syntheses of an insect repellent and three organocatalysts and guided the discovery of a novel chromophore. Our evaluation, including both LLM and expert assessments, demonstrates ChemCrow’s effectiveness in automating a diverse set of chemical tasks. Our work not only aids expert chemists and lowers barriers for non-experts but also fosters scientific advancement by bridging the gap between experimental and computational chemistry.</jats:p>",
+    "is-referenced-by-count": 232
+   },
+   {
+    "DOI": "10.1101/2024.04.01.587366",
+    "title": [
+     "High-throughput screening of human genetic variants by pooled prime editing"
+    ],
+    "author": [
+     {
+      "given": "Michael",
+      "family": "Herger",
+      "sequence": "first",
+      "affiliation": []
+     },
+     {
+      "given": "Christina M.",
+      "family": "Kajba",
+      "sequence": "additional",
+      "affiliation": []
+     },
+     {
+      "given": "Megan",
+      "family": "Buckley",
+      "sequence": "additional",
+      "affiliation": []
+     },
+     {
+      "given": "Ana",
+      "family": "Cunha",
+      "sequence": "additional",
+      "affiliation": []
+     },
+     {
+      "given": "Molly",
+      "family": "Strom",
+      "sequence": "additional",
+      "affiliation": []
+     },
+     {
+      "ORCID": "https://orcid.org/0000-0002-7767-8608",
+      "authenticated-orcid": false,
+      "given": "Gregory M.",
+      "family": "Findlay",
+      "sequence": "additional",
+      "affiliation": []
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2024,
+       4,
+       1
+      ]
+     ]
+    },
+    "type": "posted-content",
+    "abstract": "<jats:title>ABSTRACT</jats:title><jats:p>Understanding the effects of rare genetic variants remains challenging, both in coding and non-coding regions. While multiplexed assays of variant effect (MAVEs) have enabled scalable functional assessment of variants, established MAVEs are limited by either exogenous expression of variants or constraints of genome editing.</jats:p>",
+    "is-referenced-by-count": 2
+   },
+   {
+    "DOI": "10.1007/11551362_21",
+    "title": [
+     "ReadUp: A Widget for Reading"
+    ],
+    "author": [
+     {
+      "given": "William C.",
+      "family": "Janssen",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2005
+      ]
+     ]
+    },
+    "published-print": {
+     "date-parts": [
+      [
+       2005
+      ]
+     ]
+    },
+    "container-title": [
+     "Lecture Notes in Computer Science",
+     "Research and Advanced Technology for Digital Libraries"
+    ],
+    "page": "230-241",
+    "type": "book-chapter",
+    "is-referenced-by-count": 0
+   },
+   {
+    "DOI": "10.1109/icdcsw.2003.1203662",
+    "title": [
+     "Accurate and explicit differentiation of wireless and congestion losses"
+    ],
+    "author": [
+     {
+      "given": "V.",
+      "family": "Arya",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "given": "T.",
+      "family": "Turletti",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       null
+      ]
+     ]
+    },
+    "container-title": [
+     "23rd International Conference on Distributed Computing Systems Workshops, 2003. Proceedings."
+    ],
+    "page": "877-882",
+    "type": "proceedings-article",
+    "is-referenced-by-count": 4
+   },
+   {
+    "DOI": "10.31168/2305-6754.2023.1.05",
+    "title": [
+     "Phrase Prosody of Two Eastern Middle-Russian Dialects"
+    ],
+    "author": [
+     {
+      "name": "Vinogradov Russian Language Institute, Russian Academy of Sciences",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "ORCID": "https://orcid.org/0000-0002-0140-6833",
+      "authenticated-orcid": false,
+      "given": "Sergey",
+      "family": "Knyazev",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "ORCID": "https://orcid.org/0000-0002-8341-4406",
+      "authenticated-orcid": false,
+      "given": "Svetlana",
+      "family": "Dyachenko",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "name": "Vinogradov Russian Language Institute, Russian Academy of Sciences",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2023
+      ]
+     ]
+    },
+    "published-print": {
+     "date-parts": [
+      [
+       2023
+      ]
+     ]
+    },
+    "published-online": {
+     "date-parts": [
+      [
+       2023
+      ]
+     ]
+    },
+    "container-title": [
+     "Slovene"
+    ],
+    "volume": "12",
+    "issue": "1",
+    "page": "155-224",
+    "type": "journal-article",
+    "abstract": "<jats:p>This paper deals with the phrase intonation of two neighboring Eastern Middle-Russian dialects with okan’je and akan’je spoken in Melenki and Gus’-Khrustal’ny districts of Vladimir region. The study, based on the material of dialectal speech recordings made in the 2008 and 2009 (nine speakers born in 1914–1940, total duration — 19 hours), reveals that the prosodic system of these dialects is relatively similar to that one of the Modern Standard Russian, sharing with it most pitch accents (L*, H*+L, L*+H) and association of tonal structures with the basic communicative categories — statements, yes-no questions, wh-question, non-finality, commands and requests. The main distinctive properties of the Vladimir dialect as compared to Standard Russian are: 1) phonological distinction between two rising pitch accents — L*+H and L+H*; 2) probable H* pitch accents in dialects with akan’je; 3) “falling set-up” on pretonic syllable for rising pitch accents; 4) earlier timing of rising L*+H and falling H*+L pitch accents; 5) phonological distinction between two initial boundary tones — %L and %H; 6) the wide distribution of falling final boundary tone HL%; 7) some traces of ‘word-to-word’ tonal prominence. Meanwhile, the difference between the two Vladimir dialects themselves is not that noticeable and lies in the domain of phonetic realization and the degree of manifestation of particular elements of prosodic structure, as well as in the degree of their prevalence rather than in the set of prosodic units.</jats:p>",
+    "is-referenced-by-count": 2
+   },
+   {
+    "DOI": "10.1002/fee.70021",
+    "title": [
+     "The role of\n                    <scp>AI</scp>\n                    in ecology’s computational carbon footprint"
+    ],
+    "author": [
+     {
+      "given": "Kari E",
+      "family": "Norman",
+      "sequence": "first",
+      "affiliation": [
+       {
+        "name": "USDA Forest Service Rocky Mountain Research Station  Albuquerque NM"
+       },
+       {
+        "name": "Center for Fire Resilient Ecosystems and Society University of New Mexico  Albuquerque NM"
+       }
+      ],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Carl",
+      "family": "Boettiger",
+      "sequence": "additional",
+      "affiliation": [
+       {
+        "name": "Department of Environmental Science, Policy, and Management University of California Berkeley  Berkeley CA"
+       }
+      ],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Timothée",
+      "family": "Poisot",
+      "sequence": "additional",
+      "affiliation": [
+       {
+        "name": "Département de Sciences Biologiques Université de Montréal  Montréal Quebec Canada"
+       }
+      ],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Gavin M",
+      "family": "Jones",
+      "sequence": "additional",
+      "affiliation": [
+       {
+        "name": "USDA Forest Service Rocky Mountain Research Station  Albuquerque NM"
+       },
+       {
+        "name": "Center for Fire Resilient Ecosystems and Society University of New Mexico  Albuquerque NM"
+       }
+      ],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2025,
+       11,
+       27
+      ]
+     ]
+    },
+    "published-print": {
+     "date-parts": [
+      [
+       2026,
+       2
+      ]
+     ]
+    },
+    "published-online": {
+     "date-parts": [
+      [
+       2025,
+       11,
+       27
+      ]
+     ]
+    },
+    "container-title": [
+     "Frontiers in Ecology and the Environment"
+    ],
+    "volume": "24",
+    "issue": "1",
+    "article-number": "e70021",
+    "type": "journal-article",
+    "is-referenced-by-count": 1
+   },
+   {
+    "DOI": "10.1038/srep16696",
+    "title": [
+     "Single-molecule FRET studies on alpha-synuclein oligomerization of Parkinson’s disease genetically related mutants"
+    ],
+    "author": [
+     {
+      "given": "Laura",
+      "family": "Tosatto",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Mathew H.",
+      "family": "Horrocks",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Alexander J.",
+      "family": "Dear",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Tuomas P. J.",
+      "family": "Knowles",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Mauro",
+      "family": "Dalla Serra",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Nunilo",
+      "family": "Cremades",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Christopher M.",
+      "family": "Dobson",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "David",
+      "family": "Klenerman",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2015,
+       11,
+       19
+      ]
+     ]
+    },
+    "published-online": {
+     "date-parts": [
+      [
+       2015,
+       11,
+       19
+      ]
+     ]
+    },
+    "container-title": [
+     "Scientific Reports"
+    ],
+    "volume": "5",
+    "issue": "1",
+    "article-number": "16696",
+    "type": "journal-article",
+    "abstract": "<jats:title>Abstract</jats:title>\n                  <jats:p>Oligomers of alpha-synuclein are toxic to cells and have been proposed to play a key role in the etiopathogenesis of Parkinson’s disease. As certain missense mutations in the gene encoding for alpha-synuclein induce early-onset forms of the disease, it has been suggested that these variants might have an inherent tendency to produce high concentrations of oligomers during aggregation, although a direct experimental evidence for this is still missing.</jats:p>",
+    "is-referenced-by-count": 112
+   },
+   {
+    "DOI": "10.5902/1980509867978",
+    "title": [
+     "Simulação da produção por sortimento de madeira em povoamentos de &lt;i&gt;Tectona grandis&lt;/i&gt; L. na região norte do estado do Mato Grosso"
+    ],
+    "author": [
+     {
+      "ORCID": "https://orcid.org/0000-0003-1633-6871",
+      "authenticated-orcid": false,
+      "given": "Pedro Paulo Gomes de",
+      "family": "Oliveira",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "ORCID": "https://orcid.org/0000-0003-2334-9072",
+      "authenticated-orcid": false,
+      "given": "Paulo Costa de",
+      "family": "Oliveira Filho",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "ORCID": "https://orcid.org/0000-0003-4025-9562",
+      "authenticated-orcid": false,
+      "given": "Fabiane Aparecida Retslaff",
+      "family": "Guimarães",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "ORCID": "https://orcid.org/0000-0001-9965-7851",
+      "authenticated-orcid": false,
+      "given": "Afonso",
+      "family": "Figueiredo Filho",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     },
+     {
+      "ORCID": "https://orcid.org/0000-0002-5924-817X",
+      "authenticated-orcid": false,
+      "given": "Edilson Batista de",
+      "family": "Oliveira",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2022,
+       11,
+       23
+      ]
+     ]
+    },
+    "published-online": {
+     "date-parts": [
+      [
+       2022,
+       11,
+       23
+      ]
+     ]
+    },
+    "container-title": [
+     "Ciência Florestal"
+    ],
+    "volume": "32",
+    "issue": "4",
+    "page": "2263-2287",
+    "type": "journal-article",
+    "abstract": "<jats:p>O presente estudo foi desenvolvido com objetivo de disponibilizar equações para estimar o volume, sortimentos (funções de afilamento) e a construção de curvas de sítio, buscando realizar a prognose do crescimento e da produção de um povoamento de Teca localizado no município de Alta Floresta, região Norte do estado de Mato Grosso, utilizando um simulador de crescimento e produção florestal denominado SisTeca. Foram utilizadas 154 parcelas permanentes, cujas remedições totalizaram 909 observações, contemplando as idades 2 a 14 anos, além da cubagem de 139 árvores pelo método de Smalian. Foram ajustados o modelo de Schumacher-Hall para estimar os volumes individuais, a função de afilamento de quinto grau para estimar sortimentos e o modelo de Schumacher para a construção de curvas de sítio. Ao final foram realizadas projeções com o SisTeca usando as equações originais (default) e inserindo no SisTeca as equações de volume, afilamento e sítio desenvolvidas nesta pesquisa. As equações de volume, afilamento e sítio ajustadas para povoamentos de Teca na região de Alta Floresta, estado de Mato Grosso, apresentaram bons resultados de ajuste e precisão e são ferramentas importantes para o manejo da Teca, seja para estimar estoques correntes, seja para inserção em sistemas de crescimento e produção como o SisTeca. O simulador da EMBRAPA para a Teca quando munido com as equações dendrométricas desenvolvidas na pesquisa gerou melhores prognoses, comparativamente aos valores observados oriundos das parcelas disponíveis para a espécie na região de Alta Floresta, estado de Mato Grosso. Dessa forma, ressalta-se a necessidade de aquisição de dados mais representativos para a espécie, tanto em termos de idades como de sítio, no sentido de desenvolver sistemas de crescimento e produção robustos e/ou ferramentas dendrométricas mais eficientes visando calibrar o SisTeca.</jats:p>",
+    "is-referenced-by-count": 0
+   },
+   {
+    "DOI": "10.3892/ijo_00000353",
+    "title": [
+     "Human bladder cancer cells undergo cisplatin-induced apoptosis that is associated with p53-dependent and p53-independent responses"
+    ],
+    "author": [
+     {
+      "family": "Stravopodis",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "role": "author",
+        "vocabulary": "crossref"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2009,
+       6,
+       26
+      ]
+     ]
+    },
+    "published-print": {
+     "date-parts": [
+      [
+       2009,
+       6,
+       26
+      ]
+     ]
+    },
+    "container-title": [
+     "International Journal of Oncology"
+    ],
+    "type": "journal-article",
+    "is-referenced-by-count": 4
+   },
+   {
+    "DOI": "10.1371/journal.pone.0033693",
+    "title": [
+     "Methylphenidate Exposure Induces Dopamine Neuron Loss and Activation of Microglia in the Basal Ganglia of Mice"
+    ],
+    "author": [
+     {
+      "given": "Shankar",
+      "family": "Sadasivan",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Brooks B.",
+      "family": "Pond",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Amar K.",
+      "family": "Pani",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Chunxu",
+      "family": "Qu",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Yun",
+      "family": "Jiao",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Richard J.",
+      "family": "Smeyne",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2012,
+       3,
+       21
+      ]
+     ]
+    },
+    "published-online": {
+     "date-parts": [
+      [
+       2012,
+       3,
+       21
+      ]
+     ]
+    },
+    "container-title": [
+     "PLoS ONE"
+    ],
+    "volume": "7",
+    "issue": "3",
+    "page": "e33693",
+    "type": "journal-article",
+    "is-referenced-by-count": 73,
+    "updated-by": [
+     {
+      "DOI": "10.1371/annotation/c76da2c1-ccb8-4797-94c1-359d3ceceeda",
+      "type": "correction",
+      "label": "Correction",
+      "source": "publisher",
+      "updated": {
+       "date-parts": [
+        [
+         2012,
+         5,
+         8
+        ]
+       ],
+       "date-time": "2012-05-08T00:00:00Z",
+       "timestamp": 1336435200000
+      }
+     }
+    ]
+   },
+   {
+    "DOI": "10.1007/s40278-023-41815-2",
+    "title": [
+     "Convalescent-anti-sars-cov-2-plasma/immune-globulin"
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2023,
+       6,
+       24
+      ]
+     ]
+    },
+    "published-online": {
+     "date-parts": [
+      [
+       2023,
+       6,
+       24
+      ]
+     ]
+    },
+    "container-title": [
+     "Reactions Weekly"
+    ],
+    "volume": "1962",
+    "issue": "1",
+    "page": "145-145",
+    "type": "journal-article",
+    "is-referenced-by-count": 0
+   },
+   {
+    "DOI": "10.1371/journal.pone.0046532.t001",
+    "issued": {
+     "date-parts": [
+      [
+       null
+      ]
+     ]
+    },
+    "type": "component",
+    "is-referenced-by-count": 0
+   },
+   {
+    "DOI": "10.1002/(sici)1098-1004(1996)8:3<>1.0.co;2-z",
+    "issued": {
+     "date-parts": [
+      [
+       1996,
+       1
+      ]
+     ]
+    },
+    "published-print": {
+     "date-parts": [
+      [
+       1996,
+       1
+      ]
+     ]
+    },
+    "container-title": [
+     "Human Mutation"
+    ],
+    "volume": "8",
+    "issue": "3",
+    "type": "journal-issue",
+    "is-referenced-by-count": 0
+   },
+   {
+    "DOI": "10.1371/journal.pone.0033693.derived-retraction",
+    "title": [
+     "Methylphenidate Exposure Induces Dopamine Neuron Loss and Activation of Microglia in the Basal Ganglia of Mice"
+    ],
+    "author": [
+     {
+      "given": "Shankar",
+      "family": "Sadasivan",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Brooks B.",
+      "family": "Pond",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Amar K.",
+      "family": "Pani",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Chunxu",
+      "family": "Qu",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Yun",
+      "family": "Jiao",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Richard J.",
+      "family": "Smeyne",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2012,
+       3,
+       21
+      ]
+     ]
+    },
+    "published-online": {
+     "date-parts": [
+      [
+       2012,
+       3,
+       21
+      ]
+     ]
+    },
+    "container-title": [
+     "PLoS ONE"
+    ],
+    "volume": "7",
+    "issue": "3",
+    "page": "e33693",
+    "type": "journal-article",
+    "is-referenced-by-count": 73,
+    "updated-by": [
+     {
+      "DOI": "10.1371/annotation/c76da2c1-ccb8-4797-94c1-359d3ceceeda",
+      "type": "retraction",
+      "label": "Retraction",
+      "source": "publisher",
+      "updated": {
+       "date-parts": [
+        [
+         2012,
+         5,
+         8
+        ]
+       ],
+       "date-time": "2012-05-08T00:00:00Z",
+       "timestamp": 1336435200000
+      }
+     }
+    ]
+   }
+  ],
+  "items-per-page": 50,
+  "query": {
+   "start-index": 0,
+   "search-terms": null
+  }
+ }
+}

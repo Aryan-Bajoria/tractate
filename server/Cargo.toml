@@ -1,0 +1,51 @@
+[package]
+name = "server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "tractate"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tractate"
+path = "src/main.rs"
+
+[dependencies]
+llm = { path = "../crates/llm" }
+research = { path = "../crates/research" }
+tex = { path = "../crates/tex" }
+
+aes-gcm = "0.11"
+anyhow.workspace = true
+argon2 = "0.6"
+async-trait.workspace = true
+axum = "0.8"
+base64 = "0.23"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+futures.workspace = true
+hmac = "0.13"
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "rustls-native-certs"] }
+mime_guess = "2"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+rand = "0.10"
+rust-embed = { version = "8", features = ["include-exclude"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+tempfile = "3"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "json", "derive"] }
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = "0.7"
+tower-http = { version = "0.7", features = ["compression-gzip", "limit", "trace"] }
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v7"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+wiremock.workspace = true

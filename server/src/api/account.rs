@@ -1,0 +1,313 @@
+//! Registration, sign-in, and a person's control over their own data.
+
+use axum::Json;
+use axum::extract::{Query, State};
+use axum::http::header::{CONTENT_DISPOSITION, SET_COOKIE};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::Body;
+use crate::auth::{self, Session};
+use crate::db::{new_id, now};
+use crate::error::{ApiResult, AppError};
+use crate::models::{RegisterRequest, User};
+use crate::state::AppState;
+
+pub const UNSUBSCRIBE: &str = "unsubscribe";
+
+/// Appends to the record of what a person agreed to.
+async fn record_consent(app: &AppState, user_id: &str, kind: &str, version: &str, granted: bool) -> ApiResult<()> {
+    sqlx::query("INSERT INTO consents (user_id, kind, version, granted, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(user_id)
+        .bind(kind)
+        .bind(version)
+        .bind(granted)
+        .bind(now())
+        .execute(&app.store.db)
+        .await?;
+    Ok(())
+}
+
+async fn set_marketing(app: &AppState, user_id: &str, opt_in: bool) -> ApiResult<()> {
+    sqlx::query("UPDATE users SET marketing_opt_in = ? WHERE id = ?")
+        .bind(opt_in)
+        .bind(user_id)
+        .execute(&app.store.db)
+        .await?;
+    record_consent(app, user_id, "marketing", app.legal.version("privacy"), opt_in).await
+}
+
+async fn user(app: &AppState, user_id: &str) -> ApiResult<User> {
+    sqlx::query_as("SELECT id, email, created_at, marketing_opt_in FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_optional(&app.store.db)
+        .await?
+        .ok_or(AppError::Unauthorized)
+}
+
+async fn password_matches(app: &AppState, user_id: &str, password: String) -> ApiResult<bool> {
+    let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_one(&app.store.db)
+        .await?;
+    Ok(auth::verify_password(password, hash).await)
+}
+
+pub async fn register(State(app): State<AppState>, Body(req): Body<RegisterRequest>) -> ApiResult<Response> {
+    if !app.cfg.signup_enabled {
+        return Err(AppError::Forbidden("Registration is closed on this server.".into()));
+    }
+    let email = auth::normalize_email(&req.email)?;
+    auth::check_password(&req.password)?;
+    if !req.accept_terms {
+        return Err(AppError::bad("Accept the Terms of Service and the Privacy Policy to create an account."));
+    }
+    if !req.confirm_age {
+        return Err(AppError::bad(format!(
+            "Confirm that you are at least {} years old to create an account.",
+            app.cfg.minimum_age
+        )));
+    }
+
+    let (id, at) = (new_id(), now());
+    let created = sqlx::query(
+        "INSERT INTO users (id, email, password_hash, marketing_opt_in, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&email)
+    .bind(auth::hash_password(req.password).await?)
+    .bind(req.marketing_opt_in)
+    .bind(&at)
+    .bind(&at)
+    .execute(&app.store.db)
+    .await;
+    match created {
+        Ok(_) => {}
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+            return Err(AppError::conflict("An account with this email already exists. Sign in instead."));
+        }
+        Err(e) => return Err(e.into()),
+    }
+    let (terms, privacy) = (app.legal.version("terms"), app.legal.version("privacy"));
+    let age = app.cfg.minimum_age.to_string();
+    for (kind, version, granted) in [
+        ("terms", terms, true),
+        ("privacy", privacy, true),
+        ("age", age.as_str(), true),
+        ("marketing", privacy, req.marketing_opt_in),
+    ] {
+        record_consent(&app, &id, kind, version, granted).await?;
+    }
+    let cookie = auth::start_session(&app, &id).await?;
+    Ok(([(SET_COOKIE, cookie)], Json(user(&app, &id).await?)).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct Login {
+    email: String,
+    password: String,
+}
+
+pub async fn login(State(app): State<AppState>, Body(req): Body<Login>) -> ApiResult<Response> {
+    let email = auth::normalize_email(&req.email).map_err(|_| AppError::WrongLogin)?;
+    app.limiter.check(&email)?;
+    let found: Option<(String, String)> = sqlx::query_as("SELECT id, password_hash FROM users WHERE email = ?")
+        .bind(&email)
+        .fetch_optional(&app.store.db)
+        .await?;
+    let (id, hash) = match found {
+        Some((id, hash)) => (Some(id), hash),
+        None => (None, auth::dummy_hash().await),
+    };
+    let verified = auth::verify_password(req.password, hash).await;
+    match id.filter(|_| verified) {
+        Some(id) => {
+            app.limiter.clear(&email);
+            let cookie = auth::start_session(&app, &id).await?;
+            Ok(([(SET_COOKIE, cookie)], Json(user(&app, &id).await?)).into_response())
+        }
+        None => {
+            app.limiter.record_failure(&email);
+            Err(AppError::WrongLogin)
+        }
+    }
+}
+
+pub async fn logout(State(app): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
+    let cookie = auth::end_session(&app, &headers).await?;
+    Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
+}
+
+pub async fn me(Session(user): Session) -> Json<User> {
+    Json(user)
+}
+
+#[derive(Deserialize)]
+pub struct Update {
+    marketing_opt_in: Option<bool>,
+    current_password: Option<String>,
+    new_password: Option<String>,
+}
+
+pub async fn update(State(app): State<AppState>, Session(me): Session, Body(req): Body<Update>) -> ApiResult<Response> {
+    if let Some(opt_in) = req.marketing_opt_in {
+        set_marketing(&app, &me.id, opt_in).await?;
+    }
+    let mut cookie = None;
+    match (req.current_password, req.new_password) {
+        (Some(current), Some(new)) => {
+            auth::check_password(&new)?;
+            if !password_matches(&app, &me.id, current).await? {
+                return Err(AppError::Forbidden("The current password is incorrect.".into()));
+            }
+            sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+                .bind(auth::hash_password(new).await?)
+                .bind(&me.id)
+                .execute(&app.store.db)
+                .await?;
+            // Every existing session ends; this browser gets a fresh one.
+            sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(&me.id).execute(&app.store.db).await?;
+            cookie = Some(auth::start_session(&app, &me.id).await?);
+        }
+        (None, None) => {}
+        _ => return Err(AppError::bad("Send both the current and the new password.")),
+    }
+    let body = Json(user(&app, &me.id).await?);
+    Ok(match cookie {
+        Some(cookie) => ([(SET_COOKIE, cookie)], body).into_response(),
+        None => body.into_response(),
+    })
+}
+
+/// Everything stored about the account, as one JSON file. API keys are left out.
+pub async fn export(State(app): State<AppState>, Session(me): Session) -> ApiResult<Response> {
+    let db = &app.store.db;
+    let consents: Vec<(String, String, bool, String)> =
+        sqlx::query_as("SELECT kind, version, granted, created_at FROM consents WHERE user_id = ? ORDER BY id")
+            .bind(&me.id)
+            .fetch_all(db)
+            .await?;
+    let sessions: Vec<(String, String)> =
+        sqlx::query_as("SELECT created_at, expires_at FROM sessions WHERE user_id = ? ORDER BY created_at")
+            .bind(&me.id)
+            .fetch_all(db)
+            .await?;
+    let providers: Vec<(String, String, String, String, bool, String)> = sqlx::query_as(
+        "SELECT id, name, kind, base_url, api_key IS NOT NULL, created_at FROM providers WHERE user_id = ? ORDER BY created_at",
+    )
+    .bind(&me.id)
+    .fetch_all(db)
+    .await?;
+    let models: Vec<(String, String, String, String, bool)> = sqlx::query_as(
+        "SELECT m.provider_id, m.model, m.label, m.effort, m.enabled FROM models m JOIN providers p ON p.id = m.provider_id
+         WHERE p.user_id = ? ORDER BY m.created_at",
+    )
+    .bind(&me.id)
+    .fetch_all(db)
+    .await?;
+
+    let mut papers = Vec::new();
+    for paper in app.store.papers(&me.id).await? {
+        let mut versions = Vec::new();
+        for v in app.store.versions(&paper.id).await? {
+            versions.push(app.store.version(&paper.id, v.seq).await?);
+        }
+        let sources: Vec<Value> = app
+            .store
+            .sources(&paper.id)
+            .await?
+            .into_iter()
+            .map(|s| json!({ "record": s.source, "finding": s.finding }))
+            .collect();
+        papers.push(json!({
+            "authors": app.store.authors(&paper.id).await?,
+            "versions": versions,
+            "runs": app.store.runs(&paper.id).await?,
+            "notes": app.store.notes(&paper.id).await?,
+            "events": app.store.events_after(&paper.id, 0, i64::MAX).await?,
+            "sources": sources,
+            "paper": paper,
+        }));
+    }
+    let export = json!({
+        "exported_at": now(),
+        "account": me,
+        "consents": consents.iter().map(|(kind, version, granted, at)| json!({ "kind": kind, "version": version, "granted": granted, "at": at })).collect::<Vec<_>>(),
+        "sessions": sessions.iter().map(|(created, expires)| json!({ "created_at": created, "expires_at": expires })).collect::<Vec<_>>(),
+        "providers": providers.iter().map(|(id, name, kind, url, has_key, at)| json!({
+            "id": id, "name": name, "kind": kind, "base_url": url, "has_key": has_key, "created_at": at,
+        })).collect::<Vec<_>>(),
+        "models": models.iter().map(|(provider, model, label, effort, enabled)| json!({
+            "provider_id": provider, "model": model, "label": label, "effort": effort, "enabled": enabled,
+        })).collect::<Vec<_>>(),
+        "papers": papers,
+    });
+    let disposition = format!("attachment; filename=\"{}-data-export.json\"", app.cfg.brand.to_lowercase());
+    Ok(([(CONTENT_DISPOSITION, disposition)], Json(export)).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct Delete {
+    password: String,
+}
+
+/// Deletes the account and, through the schema's cascades, everything that belongs to it.
+pub async fn delete(
+    State(app): State<AppState>,
+    Session(me): Session,
+    headers: HeaderMap,
+    Body(req): Body<Delete>,
+) -> ApiResult<Response> {
+    if !password_matches(&app, &me.id, req.password).await? {
+        return Err(AppError::Forbidden("The password is incorrect.".into()));
+    }
+    for paper in app.store.papers(&me.id).await? {
+        super::papers::forget_pdfs(&app, &paper.id).await?;
+    }
+    sqlx::query("DELETE FROM users WHERE id = ?").bind(&me.id).execute(&app.store.db).await?;
+    let cookie = auth::end_session(&app, &headers).await?;
+    Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct Unsubscribe {
+    token: Option<String>,
+}
+
+/// Turns marketing email off from a link in an email. Needs no sign-in, and takes the token
+/// from the body (the web page) or the query (a mail client's one-click unsubscribe).
+pub async fn unsubscribe(
+    State(app): State<AppState>,
+    Query(query): Query<Unsubscribe>,
+    body: Option<Json<Unsubscribe>>,
+) -> ApiResult<Json<Value>> {
+    let invalid = || AppError::bad("This unsubscribe link is not valid. You can turn marketing email off in Settings.");
+    let token = query.token.or(body.and_then(|Json(b)| b.token)).ok_or_else(invalid)?;
+    let user_id = app.crypto.verify(UNSUBSCRIBE, &token).ok_or_else(invalid)?;
+    let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = ?")
+        .bind(&user_id)
+        .fetch_optional(&app.store.db)
+        .await?
+        .ok_or_else(invalid)?;
+    set_marketing(&app, &user_id, false).await?;
+    Ok(Json(json!({ "email_hint": mask(&email) })))
+}
+
+/// Enough of an address to recognise it, without disclosing it to whoever holds the link.
+fn mask(email: &str) -> String {
+    match email.split_once('@') {
+        Some((local, domain)) => format!("{}***@{domain}", local.chars().next().unwrap_or('*')),
+        None => "***".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn email_hint_hides_the_local_part() {
+        assert_eq!(super::mask("ada.lovelace@example.org"), "a***@example.org");
+        assert_eq!(super::mask("nonsense"), "***");
+    }
+}
