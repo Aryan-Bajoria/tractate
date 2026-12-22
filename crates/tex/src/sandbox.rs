@@ -20,9 +20,20 @@ const MAX_MEMORY_BYTES: u64 = 2 << 30;
 const WATCH_EVERY: Duration = Duration::from_millis(250);
 
 /// Where programs, libraries, fonts and TeX packages live. Confined programs may read these, so nothing the
-/// server stores may be kept beneath them.
-const READABLE: [&str; 12] = [
-    "/usr",
+/// server stores may be kept beneath them. Whole trees such as `/usr` are not listed: a settings file under
+/// `/usr/local/etc` should stay out of a document's reach.
+const READABLE: [&str; 22] = [
+    "/usr/bin",
+    "/usr/sbin",
+    "/usr/lib",
+    "/usr/lib32",
+    "/usr/lib64",
+    "/usr/libexec",
+    "/usr/share",
+    "/usr/local/bin",
+    "/usr/local/lib",
+    "/usr/local/share",
+    "/usr/local/texlive",
     "/lib",
     "/lib64",
     "/bin",
@@ -114,9 +125,11 @@ impl Sandbox {
     }
 }
 
+/// The size of everything in `dir`, folders within it included. Links are not followed.
 fn dir_bytes(dir: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
-    entries.flatten().filter_map(|entry| entry.metadata().ok()).map(|meta| meta.len()).sum()
+    let size = |meta: std::fs::Metadata, path: &Path| if meta.is_dir() { dir_bytes(path) } else { meta.len() };
+    entries.flatten().filter_map(|e| Some(size(e.metadata().ok()?, &e.path()))).sum()
 }
 
 /// Puts the program in its own process group and caps what it may use.
@@ -249,7 +262,12 @@ mod tests {
             sh(sandbox, dir.path(), "echo inside > note.txt && cat note.txt && ls /usr/bin > /dev/null").await;
         assert_eq!(code, Some(0), "{console}");
         assert!(console.contains("inside"));
-        assert!(Sandbox::exposes(Path::new("/usr/local/share")) && !Sandbox::exposes(outside.path()));
+        assert!(Sandbox::exposes(Path::new("/usr/local/share/fonts")) && !Sandbox::exposes(outside.path()));
+        assert!(!Sandbox::exposes(Path::new("/usr/local/etc")) && !Sandbox::exposes(Path::new("/etc")));
+        let listed =
+            "for d in /usr/local/etc /etc /root /home /tmp /; do ls $d > /dev/null 2>&1 && exit 0; done; exit 1";
+        let (code, _) = sh(sandbox, dir.path(), listed).await;
+        assert_eq!(code, Some(1), "folders that may hold settings or other people's files cannot even be listed");
     }
 
     #[tokio::test]
@@ -273,7 +291,7 @@ mod tests {
     async fn a_program_that_fills_its_directory_is_stopped() {
         let sandbox = Sandbox::detect(true).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let fill = "i=0; while [ $i -lt 20 ]; do head -c 30000000 /dev/zero > f$i; i=$((i+1)); done; sleep 30";
+        let fill = "mkdir deep; i=0; while [ $i -lt 20 ]; do head -c 30000000 /dev/zero > deep/f$i; i=$((i+1)); done; sleep 30";
         let started = std::time::Instant::now();
         assert_eq!(sandbox.run(dir.path(), &["sh", "-c", fill], &[], TIMEOUT).await.unwrap(), None);
         assert!(started.elapsed() < Duration::from_secs(15));

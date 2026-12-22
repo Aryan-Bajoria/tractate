@@ -87,8 +87,18 @@ cargo test --workspace
 cd web && npm test && npm run e2e
 ```
 
-The Rust tests run the whole pipeline in-process against recorded index responses and stand-in model servers. No test
-calls a real model provider or the real scholarly indexes.
+```bash
+cd web && npm run e2e:live
+```
+
+The Rust tests run the whole pipeline in-process against recorded index responses and stand-in model servers. `e2e` drives
+the interface in a browser against a mock of the API; `e2e:live` drives it against the real server, with a real LaTeX
+build, the offline demo models and recorded index responses. No test calls a real model provider or the real scholarly
+indexes. To ask each real index one question from your own machine:
+
+```bash
+cargo test -p research --test live -- --ignored
+```
 
 ## Scaling
 

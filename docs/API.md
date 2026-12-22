@@ -37,7 +37,7 @@ Legal slugs: `terms`, `privacy`, `cookies`, `refunds`, `acceptable-use`, `copyri
 | GET | `/api/me/export` | | A JSON file (`Content-Disposition: attachment`) with everything stored about the account. It leaves out the password hash, session tokens and API keys, of which it shows the last four characters. |
 | DELETE | `/api/me` | `{password}` | `204`. Deletes the account and all of its data immediately. |
 
-`Profile` is the `User` fields plus `must_accept`: the documents (`"terms"`, `"privacy"`) whose current version this person has not accepted. It is empty in the normal case. When it is not, the interface asks the person to accept before they go on; export and account deletion stay available.
+`Profile` is the `User` fields plus `must_accept`: the documents (`"terms"`, `"privacy"`) whose current version this person has not accepted. It is empty in the normal case. When it is not, the interface asks the person to accept before they go on; export and account deletion stay available. The block is in the interface: the API itself keeps answering that person's requests.
 
 ## Providers and models 🔒
 
