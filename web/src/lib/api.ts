@@ -80,6 +80,7 @@ export const api = {
   unsubscribe: (token: string) => post<{ email_hint: string }>("/api/unsubscribe", { token }),
 
   me: () => get<User>("/api/me"),
+  acceptTerms: () => post<User>("/api/me/accept", { accept_terms: true }),
   updateMe: (body: { marketing_opt_in: boolean } | { current_password: string; new_password: string }) =>
     patch<User>("/api/me", body),
   deleteMe: (password: string) => del("/api/me", { password }),

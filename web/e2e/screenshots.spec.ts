@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { audit } from "./audit";
 import {
-  EMAIL, addDemoModel, addProvider, editor, openTab, providerCard, register, setSpeed, showEditor, startPaper, waitForRunToFinish,
+  EMAIL, addDemoModel, addProvider, editor, loadPictures, openTab, providerCard, register, setSpeed, showEditor, startPaper, waitForRunToFinish,
 } from "./helpers";
 
 const VIEWPORTS = [
@@ -24,11 +24,15 @@ for (const viewport of VIEWPORTS) {
       await setSpeed(page, 5);
 
       // Signed out
-      await page.goto("/login");
-      await expect(page.getByRole("heading", { level: 1 })).toContainText("Log in");
+      await page.goto("/");
+      await expect(page.getByRole("heading", { level: 1 })).toContainText("Several models write one paper");
       await expect(page.getByRole("region", { name: "Cookies" })).toBeVisible();
-      await shot("login-with-cookie-notice");
+      await shot("landing-with-cookie-notice");
       await page.getByRole("region", { name: "Cookies" }).getByRole("button", { name: "OK" }).click();
+      await loadPictures(page);
+      await shot("landing", true);
+      await page.getByRole("main").getByRole("link", { name: "Log in" }).first().click();
+      await expect(page.getByRole("heading", { level: 1 })).toContainText("Log in");
       await shot("login");
 
       await page.goto("/register");

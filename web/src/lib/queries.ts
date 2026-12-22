@@ -1,4 +1,5 @@
-import { QueryCache, QueryClient, MutationCache, useQuery } from "@tanstack/react-query";
+import { QueryCache, QueryClient, MutationCache, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
 import { ApiError, api } from "./api";
 import { FALLBACK_BRAND } from "./brand";
 import type { Id, User } from "./types";
@@ -57,6 +58,19 @@ export function useSession(): Session {
   if (me.isPending) return { status: "loading" };
   if (isStatus(me.error, 401)) return { status: "out" };
   return { status: "error", error: me.error ?? new Error("Unknown error"), retry: () => void me.refetch() };
+}
+
+/** Ends the session, forgets everything loaded for it and shows the login page. */
+export function useSignOut() {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  return useMutation({
+    mutationFn: api.logout,
+    onSuccess: () => {
+      client.clear();
+      void navigate("/login");
+    },
+  });
 }
 
 export const useProviders = () => useQuery({ queryKey: keys.providers, queryFn: api.providers });

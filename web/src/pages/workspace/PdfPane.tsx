@@ -38,7 +38,7 @@ export function PdfPane({ paperId, head, running, engine, onJumpToLine }: Props)
     return (
       <div className="grid max-w-prose gap-3 p-5">
         <h3 className="text-base">This server cannot render PDFs</h3>
-        <p>No LaTeX engine is installed on it. You can still download the source and compile it yourself.</p>
+        <p>It has no LaTeX engine it can run safely. You can still download the source and compile it yourself.</p>
         <p><a className="btn" href={urls.exportPaper(paperId, "tex")} download>Download the .tex file</a></p>
       </div>
     );

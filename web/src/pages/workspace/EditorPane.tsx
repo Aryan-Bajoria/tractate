@@ -41,7 +41,8 @@ export function EditorPane({ ref, detail, authors, locked }: Props) {
   const { paper, head } = detail;
   const tex = useRef<EditorHandle>(null);
   const bib = useRef<EditorHandle>(null);
-  const baseSeq = useRef(head.seq);
+  // The version the text in the editor is based on; the server refuses a save if its head is another.
+  const base = useRef({ seq: head.seq, rev: head.rev });
   const dirty = useRef(false);
   const timer = useRef(0);
   const inFlight = useRef<Promise<boolean> | null>(null);
@@ -69,8 +70,10 @@ export function EditorPane({ ref, detail, authors, locked }: Props) {
       const sentTex = tex.current?.getText() ?? "";
       const sentBib = bib.current?.getText() ?? "";
       try {
-        const version = await api.saveVersion(paper.id, { tex: sentTex, bib: sentBib, base_seq: baseSeq.current });
-        baseSeq.current = version.seq;
+        const version = await api.saveVersion(paper.id, {
+          tex: sentTex, bib: sentBib, base_seq: base.current.seq, base_rev: base.current.rev,
+        });
+        base.current = { seq: version.seq, rev: version.rev };
         const unchanged = tex.current?.getText() === sentTex && bib.current?.getText() === sentBib;
         dirty.current = !unchanged;
         setSave({ kind: unchanged ? "saved" : "dirty" });
@@ -121,11 +124,11 @@ export function EditorPane({ ref, detail, authors, locked }: Props) {
     const sameBib = bib.current?.getText() === head.bib;
     if (sameTex && sameBib) {
       tex.current?.setRanges(headRanges);
-      baseSeq.current = head.seq;
+      base.current = { seq: head.seq, rev: head.rev };
     } else if (!dirty.current) {
       tex.current?.reset(head.tex, headRanges, locked);
       bib.current?.reset(head.bib, NO_RANGES);
-      baseSeq.current = head.seq;
+      base.current = { seq: head.seq, rev: head.rev };
     }
   }, [head, headRanges, locked]);
 

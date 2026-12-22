@@ -3,7 +3,7 @@ import type { AppConfig, LegalDoc, ProviderPreset, Source } from "../lib/types";
 /** Searched for in production builds to prove the mock is not shipped. */
 export const MOCK_MARKER = "mock-fixture-marker-3f9c1e";
 
-const flag = (name: string) => localStorage.getItem(`mock:${name}`) === "1";
+export const flag = (name: string) => localStorage.getItem(`mock:${name}`) === "1";
 
 export function mockConfig(): AppConfig {
   return {
@@ -16,12 +16,14 @@ export function mockConfig(): AppConfig {
     export_formats: ["pdf", "tex", "bib", "zip", "json", "docx", "odt", "html", "md", "txt", "epub", "rtf"],
     legal: { terms_version: "mock-1", privacy_version: "mock-1" },
     analytics: flag("analytics") ? { script_url: "/mock-analytics.js" } : null,
-    operator: {
-      name: "Example Operator Ltd",
-      address: null,
-      contact_email: "hello@example.com",
-      privacy_email: "privacy@example.com",
-    },
+    operator: flag("nooperator")
+      ? { name: null, address: null, contact_email: null, privacy_email: null }
+      : {
+        name: "Example Operator Ltd",
+        address: "1 Example Street, Example City",
+        contact_email: "hello@example.com",
+        privacy_email: "privacy@example.com",
+      },
     research_backends: ["openalex", "crossref", "arxiv"],
   };
 }

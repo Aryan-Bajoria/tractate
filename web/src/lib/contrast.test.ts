@@ -66,6 +66,8 @@ describe("theme contrast (WCAG 2.2 AA)", () => {
     ["inserted text in a diff", "--color-ink", "--diff-insert"],
     ["removed text in a diff", "--color-ink", "--diff-delete"],
     ["line numbers on the gutter", "--color-ink-2", "--color-ground"],
+    ["text on the dark band of the start page", "--color-white", "--color-ink"],
+    ["captions on the dark band", "--color-rule", "--color-ink"],
   ])("%s is at least 4.5:1", (_name, fg, bg) => {
     expect(contrast(token(fg), token(bg))).toBeGreaterThanOrEqual(TEXT);
   });
@@ -92,6 +94,9 @@ describe("theme contrast (WCAG 2.2 AA)", () => {
     ["focus ring on sunk surfaces", "--color-accent", "--color-sunk"],
     ["focus ring next to a primary button", "--color-accent", "--color-white"],
     ["human underline on paper", "--color-ink", "--color-paper"],
+    ["control borders on sunk surfaces", "--color-edge", "--color-sunk"],
+    ["brand mark lines on its tile", "--color-paper", "--color-ink"],
+    ["brand mark highlight on its tile", "--attr-0-tint", "--color-ink"],
   ])("%s is at least 3:1", (_name, fg, bg) => {
     expect(contrast(token(fg), token(bg))).toBeGreaterThanOrEqual(GRAPHIC);
   });

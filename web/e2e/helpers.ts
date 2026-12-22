@@ -21,6 +21,15 @@ export async function skipCookieNotice(page: Page): Promise<void> {
   });
 }
 
+/** Scrolls every picture into view, so the lazily loaded ones are fetched and decoded. */
+export async function loadPictures(page: Page): Promise<void> {
+  for (const img of await page.getByRole("img").all()) {
+    await img.scrollIntoViewIfNeeded();
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
 export async function register(page: Page): Promise<void> {
   await page.goto("/register");
   await page.getByLabel("Email", { exact: true }).fill(EMAIL);

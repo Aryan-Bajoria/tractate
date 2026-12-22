@@ -37,11 +37,15 @@ export interface AppConfig {
   research_backends: string[];
 }
 
+export type AcceptedDocument = "terms" | "privacy";
+
 export interface User {
   id: Id;
   email: string;
   created_at: Timestamp;
   marketing_opt_in: boolean;
+  /** Documents that changed since this person last agreed to them. Empty in the normal case. */
+  must_accept: AcceptedDocument[];
 }
 
 export interface RegisterRequest {
@@ -136,6 +140,8 @@ export type VersionKind = "template" | "agent" | "human" | "restore";
 
 export interface Version {
   seq: number;
+  /** 0 when created, +1 each time a later save replaces this version in place. */
+  rev: number;
   author: number;
   message: string;
   kind: VersionKind;
@@ -301,5 +307,7 @@ export interface SaveVersionRequest {
   bib?: string;
   /** The seq the edit was based on. 409 `stale` if the head has moved. */
   base_seq: number;
+  /** The rev of that version. 409 `stale` if another save has replaced it since. */
+  base_rev?: number;
   message?: string;
 }

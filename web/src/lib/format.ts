@@ -23,3 +23,7 @@ export function excerpt(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length <= max ? flat : `${flat.slice(0, max).replace(/\s+\S*$/, "")}…`;
 }
+
+const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
+/** "a", "a and b", "a, b and c". */
+export const joinList = (items: string[]): string => list.format(items);

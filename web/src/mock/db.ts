@@ -5,7 +5,7 @@ import type {
 import { applyChange, changedRange, rangesToSpans, spansToRanges } from "../lib/spans";
 import { excerpt } from "../lib/format";
 
-export interface MockUser extends User {
+export interface MockUser extends Omit<User, "must_accept"> {
   password: string;
 }
 
@@ -155,6 +155,7 @@ export function commit(
   }
   const version: VersionFull = {
     seq: prev.seq + 1,
+    rev: 0,
     author,
     message,
     kind,

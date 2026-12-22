@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { keys, useBrand, useConfig, useSession } from "../lib/queries";
+import { keys, useBrand, useConfig, useSession, useSignOut } from "../lib/queries";
 import { analyticsScript } from "../lib/consent";
+import { BrandMark } from "./BrandMark";
 import { CookieNotice } from "./CookieNotice";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -14,20 +15,13 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
 function Header() {
   const brand = useBrand();
   const session = useSession();
-  const client = useQueryClient();
-  const navigate = useNavigate();
-  const logout = useMutation({
-    mutationFn: api.logout,
-    onSuccess: () => {
-      client.clear();
-      void navigate("/login");
-    },
-  });
+  const logout = useSignOut();
   const signedIn = session.status === "in";
   return (
     <header className="border-b border-rule bg-paper">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-1.5 sm:px-6">
-        <Link to={signedIn ? "/app" : "/login"} className="mr-auto flex min-h-9 items-center text-[1.0625rem] font-[650] text-ink no-underline">
+        <Link to={signedIn ? "/app" : "/"} className="mr-auto flex min-h-9 items-center gap-2 text-[1.0625rem] font-[650] text-ink no-underline">
+          <BrandMark />
           {brand}
         </Link>
         <nav aria-label="Main" className="flex flex-wrap items-center gap-x-1 text-[0.9375rem]">
@@ -69,13 +63,14 @@ function Footer({ onCookieSettings }: { onCookieSettings: () => void }) {
             </button>
           )}
         </nav>
-        {(operator?.name || operator?.contact_email) && (
-          <p className="ml-auto flex flex-wrap gap-x-2">
+        {(operator?.name || operator?.address || operator?.contact_email) && (
+          <address className="ml-auto flex flex-wrap gap-x-3 gap-y-1 not-italic">
             {operator.name && <span>Operated by {operator.name}</span>}
+            {operator.address && <span className="whitespace-pre-line">{operator.address}</span>}
             {operator.contact_email && (
-              <a href={`mailto:${operator.contact_email}`} className="text-ink-2">{operator.contact_email}</a>
+              <a href={`mailto:${operator.contact_email}`} className="flex min-h-6 items-center text-ink-2">{operator.contact_email}</a>
             )}
-          </p>
+          </address>
         )}
       </div>
     </footer>

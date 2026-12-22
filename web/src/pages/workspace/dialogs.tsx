@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { api, urls } from "../../lib/api";
+import { FORMAT_LABEL } from "../../lib/labels";
 import { enabledModels } from "../../lib/providers";
 import { useProviders } from "../../lib/queries";
 import type { ExportFormat, Id, IterateStrategy, Provider, Section, WriteRunRequest } from "../../lib/types";
@@ -73,7 +74,7 @@ export function RunDialog(props: RunDialogProps) {
 const STRATEGIES: readonly (readonly [IterateStrategy, string, string])[] = [
   ["edit", "Edit", "One model rewrites the target."],
   ["critique", "Critique", "One model reviews the target, another revises it."],
-  ["debate", "Debate", "Each selected model writes its own version, and a judge merges the best."],
+  ["debate", "Debate", "Each selected model writes its own version, and a judge merges them into one."],
 ];
 
 interface IterateDialogProps {
@@ -164,21 +165,6 @@ export function IterateDialog(props: IterateDialogProps) {
     </Dialog>
   );
 }
-
-const FORMAT_LABEL: Record<ExportFormat, string> = {
-  pdf: "PDF",
-  tex: "LaTeX source (.tex)",
-  bib: "Bibliography (.bib)",
-  zip: "Everything (.zip)",
-  json: "JSON",
-  docx: "Word (.docx)",
-  odt: "OpenDocument (.odt)",
-  html: "HTML",
-  md: "Markdown (.md)",
-  txt: "Plain text (.txt)",
-  epub: "EPUB",
-  rtf: "Rich text (.rtf)",
-};
 
 /** A disclosure list of plain download links, one per format the server offers. */
 export function ExportMenu({ paperId, formats }: { paperId: Id; formats: readonly ExportFormat[] }) {

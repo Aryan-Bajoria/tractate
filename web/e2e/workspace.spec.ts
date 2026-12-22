@@ -85,6 +85,44 @@ test("an edit made on an outdated version is set aside, not lost and not forced"
   await expect(notice).toHaveCount(0);
 });
 
+test("a second tab cannot overwrite a save it has not seen, even inside the ten-minute window", async ({ page }) => {
+  await finishedPaper(page);
+  const id = new URL(page.url()).pathname.split("/").pop();
+  await editor(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("\n% first edit");
+  await expect(page.getByTestId("save-state")).toHaveText(/^Saved as version \d+$/, { timeout: 10_000 });
+
+  // Another tab saves on top of that edit. The server replaces the version in place: same seq, next rev.
+  const other = await page.evaluate(async (paper) => {
+    const { head } = await (await fetch(`/api/papers/${paper}`)).json() as { head: { seq: number; rev: number; tex: string } };
+    const res = await fetch(`/api/papers/${paper}/versions`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tex: `${head.tex}\n% from the other tab`, base_seq: head.seq, base_rev: head.rev }),
+    });
+    const saved = await res.json() as { seq: number; rev: number };
+    return { before: [head.seq, head.rev], after: [saved.seq, saved.rev] };
+  }, id);
+  expect(other.before[1]).toBe(0);
+  expect(other.after).toEqual([other.before[0], 1]);
+
+  // This tab still holds rev 0. Its next save is refused and set aside instead of replacing the other tab's text.
+  await page.keyboard.type("\n% typed without seeing the other tab");
+  const notice = page.getByRole("alert").filter({ hasText: "The paper changed before your last edit was saved" });
+  await expect(notice).toBeVisible({ timeout: 10_000 });
+  await expect(editor(page)).toContainText("% from the other tab");
+  await expect(editor(page)).not.toContainText("typed without seeing the other tab");
+
+  // Having loaded the new head, this tab can save again.
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await editor(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("\n% after reloading");
+  await expect(page.getByTestId("save-state")).toHaveText(/^Saved as version \d+$/, { timeout: 10_000 });
+  const head = await page.evaluate(async (paper) => (await (await fetch(`/api/papers/${paper}`)).json() as { head: { seq: number; rev: number } }).head, id);
+  expect([head.seq, head.rev]).toEqual([other.before[0], 2]);
+});
+
 test("an old version can be restored without deleting anything", async ({ page }) => {
   await finishedPaper(page);
   await openTab(page, "History");

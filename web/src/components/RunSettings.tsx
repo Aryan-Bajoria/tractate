@@ -91,8 +91,7 @@ export function RunSettings({ providers, value, onChange }: Props) {
 export function CostNotice() {
   return (
     <p className="note">
-      A run calls the providers selected above with your own API keys. Those providers bill you directly.
-      This product adds no fee.
+      A run calls the providers selected above with your own API keys. A provider may charge you for the tokens the run uses.
     </p>
   );
 }

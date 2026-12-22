@@ -1,8 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 import { audit } from "../e2e/audit";
-import { DEMO_LEAD, PASSWORD, addDemoModel, editor, openTab, startPaper, waitForRunToFinish } from "../e2e/helpers";
+import {
+  DEMO_LEAD, PASSWORD, addDemoModel, editor, loadPictures, openTab, startPaper, waitForRunToFinish,
+} from "../e2e/helpers";
 
 const THESIS = "Language models that can call external tools make fewer factual errors in chemistry than models that cannot.";
+
+/** The stored LaTeX of the open paper. The editor draws only the lines near where it is scrolled to. */
+async function storedTex(page: Page): Promise<string> {
+  const id = new URL(page.url()).pathname.split("/").pop() ?? "";
+  const detail = (await (await page.request.get(`/api/papers/${id}`)).json()) as { head: { tex: string } };
+  return detail.head.tex;
+}
 
 async function signUp(page: Page, email: string): Promise<void> {
   await page.goto("/register");
@@ -30,7 +39,8 @@ test("a thesis becomes a cited, attributed PDF that can be edited, iterated and 
   for (const model of [DEMO_LEAD, "demo-b", "demo-c"]) {
     await expect(legend.getByRole("listitem").filter({ hasText: model })).toContainText(/AI\s*\d+%/);
   }
-  await expect(editor(page)).toContainText("\\section{Introduction}");
+  expect(await storedTex(page)).toContain("\\section{Introduction}");
+  await expect(editor(page)).toContainText("\\documentclass");
 
   // The final version compiles to a real PDF with the citations resolved.
   await openTab(page, "PDF");
@@ -89,10 +99,24 @@ test("a thesis becomes a cited, attributed PDF that can be edited, iterated and 
   await openTab(page, "History");
   await expect(versions.first()).toContainText("Final");
   expect(await versions.count()).toBeGreaterThan(written + 1);
-  await expect(editor(page)).toContainText("Open with the strongest piece of evidence.");
-  await expect(editor(page)).toContainText("% Checked by hand.");
+  const revised = await storedTex(page);
+  expect(revised).toContain("Open with the strongest piece of evidence.");
+  expect(revised).toContain("% Checked by hand.");
 
   expect(offSite, "requests to other sites").toEqual([]);
+});
+
+test("the start page loads whole under the server's content security policy", async ({ page }) => {
+  const blocked: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" && !m.text().includes("401")) blocked.push(m.text());
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Several models write one paper from your thesis");
+  await loadPictures(page);
+  expect((await page.request.get("/favicon.svg")).headers()["content-type"]).toContain("image/svg+xml");
+  await audit(page, "start page on the real server");
+  expect(blocked, "console errors, such as content the policy refused").toEqual([]);
 });
 
 test("only the sign-in cookie is set, and an account can be exported and deleted", async ({ page, context }) => {

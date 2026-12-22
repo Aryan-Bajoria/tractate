@@ -5,7 +5,7 @@ import {
   HttpError, commit, countWords, db, detail, emit, head, nextId, notFound, now, save, touch,
   type MockPaper, type MockUser,
 } from "./db";
-import { LEGAL, PRESETS, mockConfig, template } from "./fixtures";
+import { LEGAL, PRESETS, flag, mockConfig, template } from "./fixtures";
 import { play, stop } from "./run";
 import { wordDiff } from "./diff";
 
@@ -27,7 +27,10 @@ const authed = route(false);
 
 const bad = (message: string) => new HttpError(400, "bad_request", message);
 const text = (v: unknown) => (typeof v === "string" ? v : "");
-const publicUser = ({ password: _password, ...user }: MockUser): User => user;
+const publicUser = ({ password: _password, ...user }: MockUser): User => ({
+  ...user,
+  must_accept: flag("must-accept") ? ["terms", "privacy"] : [],
+});
 
 function paperOf(id: string | undefined, user: MockUser): MockPaper {
   const p = db.papers.find((x) => x.summary.id === id && x.user === user.id);
@@ -98,6 +101,11 @@ open("POST", "/api/unsubscribe", ({ body }) => {
 });
 
 authed("GET", "/api/me", (_ctx, user) => publicUser(user));
+authed("POST", "/api/me/accept", ({ body }, user) => {
+  if (body.accept_terms !== true) throw bad("Accept the Terms of Service and the Privacy Policy to continue.");
+  localStorage.removeItem("mock:must-accept");
+  return publicUser(user);
+});
 authed("PATCH", "/api/me", ({ body }, user) => {
   if (typeof body.marketing_opt_in === "boolean") user.marketing_opt_in = body.marketing_opt_in;
   if (body.new_password !== undefined) {
@@ -193,7 +201,7 @@ authed("POST", "/api/papers", ({ body }, user) => {
     summary: { id: nextId("ppr"), title, thesis, status: "empty", created_at: created, updated_at: created, head_seq: 1, final_seq: null },
     authors: [{ idx: 0, kind: "system", label: "Template", model: null }],
     versions: [{
-      seq: 1, author: 0, message: "Start from the template", kind: "template", run_id: null,
+      seq: 1, rev: 0, author: 0, message: "Start from the template", kind: "template", run_id: null,
       created_at: created, words: countWords(tex), tex, bib: "", spans: [[0, tex.length]],
     }],
     sources: [], notes: [], runs: [], events: [], playing: null,
@@ -234,7 +242,7 @@ authed("POST", "/api/papers/:id/versions", ({ params, body }, user) => {
   const p = paperOf(params[0], user);
   if (busy(p)) throw new HttpError(409, "conflict", "The paper cannot be edited while a run is active.");
   const h = head(p);
-  if (body.base_seq !== h.seq) {
+  if (body.base_seq !== h.seq || (typeof body.base_rev === "number" && body.base_rev !== h.rev)) {
     throw new HttpError(409, "stale", "The paper has changed since you loaded it.");
   }
   const author = humanAuthor(p, user);
@@ -244,9 +252,10 @@ authed("POST", "/api/papers/:id/versions", ({ params, body }, user) => {
     && Date.now() - new Date(h.created_at).getTime() < 10 * 60_000;
   const version = commit(p, author, "human", message, null, change);
   if (recent) {
-    // A second save within ten minutes replaces the first and keeps its seq.
+    // A second save within ten minutes replaces the first: same seq, next rev.
     p.versions.splice(p.versions.length - 2, 1);
     version.seq = h.seq;
+    version.rev = h.rev + 1;
     touch(p, h.seq);
   }
   if (p.summary.status === "empty") p.summary = { ...p.summary, status: "ready" };

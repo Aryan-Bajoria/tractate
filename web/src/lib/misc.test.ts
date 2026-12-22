@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { analyticsScript, needsChoice, readChoice, storeChoice } from "./consent";
 import { diffTotals, foldDiff } from "./diffView";
-import { excerpt } from "./format";
+import { excerpt, joinList } from "./format";
+import { changedDocuments } from "./labels";
 import { parseBlocks, parseInline } from "./markdown";
 import { isLocal, providerPlace } from "./providers";
 import type { AppConfig, DiffSegment, Provider } from "./types";
@@ -101,6 +102,19 @@ describe("small helpers", () => {
     expect(excerpt("short", 20)).toBe("short");
     expect(excerpt("one two three four five", 12)).toBe("one two…");
     expect(excerpt("  spaced \n out  ", 20)).toBe("spaced out");
+  });
+
+  it("joins a list in words", () => {
+    expect(joinList([])).toBe("");
+    expect(joinList(["OpenAlex"])).toBe("OpenAlex");
+    expect(joinList(["OpenAlex", "Crossref"])).toBe("OpenAlex and Crossref");
+    expect(joinList(["OpenAlex", "Crossref", "arXiv"])).toBe("OpenAlex, Crossref and arXiv");
+  });
+
+  it("names the changed legal documents in a fixed order, with the page each one is on", () => {
+    expect(changedDocuments([])).toEqual([]);
+    expect(changedDocuments(["privacy"])).toEqual([{ slug: "privacy", title: "Privacy Policy" }]);
+    expect(changedDocuments(["privacy", "terms"]).map((d) => d.title)).toEqual(["Terms of Service", "Privacy Policy"]);
   });
 
   it("recognises local providers from the base URL", () => {

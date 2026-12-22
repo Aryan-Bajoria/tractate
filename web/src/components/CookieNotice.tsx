@@ -37,7 +37,7 @@ export function CookieNotice({ reopen }: { reopen: number }) {
             </p>
           ) : (
             <p>
-              This site uses one essential cookie to keep you signed in. It does no tracking.{" "}
+              This site uses one essential cookie to keep you signed in. It loads no analytics or advertising scripts.{" "}
               <Link to="/legal/cookies">Cookie policy</Link>
             </p>
           )}
