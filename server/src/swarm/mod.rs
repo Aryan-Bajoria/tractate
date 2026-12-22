@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use llm::{ChatRequest, ChatResponse, Effort, Provider, ProviderConfig};
+use llm::{ChatRequest, ChatResponse, Effort, Provider};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, Semaphore, SemaphorePermit};
@@ -242,27 +242,8 @@ async fn load_agents(
             continue;
         }
         let unusable = |why: String| RunError::Failed(format!("{label} cannot be used: {why}"));
-        let provider: Arc<dyn Provider> = match ProviderKind::parse(&kind) {
-            Some(ProviderKind::Demo) if app.cfg.demo_provider => Arc::new(demo::Demo { delay: app.cfg.demo_delay }),
-            Some(ProviderKind::Demo) => return Err(unusable("the demo provider is turned off on this server".into())),
-            Some(kind) => {
-                let api_key = match sealed_key {
-                    Some(sealed) => {
-                        Some(app.crypto.open(&sealed).ok_or_else(|| unusable("its API key could not be read".into()))?)
-                    }
-                    None => None,
-                };
-                llm::build(&ProviderConfig {
-                    kind: if kind == ProviderKind::Anthropic { llm::Kind::Anthropic } else { llm::Kind::OpenAi },
-                    base_url,
-                    api_key,
-                    allow_private_hosts: app.cfg.allow_private_hosts,
-                    timeout: app.cfg.llm_timeout,
-                })
-                .map_err(|e| unusable(e.to_string()))?
-            }
-            None => return Err(unusable("its provider type is unknown".into())),
-        };
+        let kind = ProviderKind::parse(&kind).ok_or_else(|| unusable("its provider type is unknown".into()))?;
+        let provider = app.provider(kind, &base_url, sealed_key.as_deref()).map_err(unusable)?;
         agents.push(Agent {
             author: app.store.ensure_author(&paper.id, "agent", &label, Some(&model)).await?,
             effort: serde_json::from_value(Value::String(effort)).unwrap_or_default(),

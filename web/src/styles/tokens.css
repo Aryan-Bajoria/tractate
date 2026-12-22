@@ -1,0 +1,53 @@
+/* Every colour the interface uses. src/lib/contrast.test.ts reads this file and
+   fails the build's tests if a pairing drops below WCAG AA. */
+@theme {
+  --color-*: initial;
+  --color-paper: #ffffff;
+  --color-ground: #f4f5f7;
+  --color-sunk: #eceef1;
+  --color-ink: #15171a;
+  --color-ink-2: #4a505a;
+  --color-rule: #d9dce1;
+  --color-edge: #7c838f;
+  --color-accent: #1b4b9b;
+  --color-accent-soft: #e3ecfb;
+  --color-danger: #a3271c;
+  --color-danger-soft: #fdeceb;
+  --color-ok: #1c6b3a;
+  --color-ok-soft: #e6f4ea;
+  --color-warn: #7a4b00;
+  --color-warn-soft: #fff3d6;
+  --color-white: #ffffff;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+:root {
+  /* Editor text. Each must hold 4.5:1 on paper and on every attribution tint. */
+  --syn-command: #0b4a8f;
+  --syn-comment: #575c66;
+  --syn-math: #7a1a66;
+  --syn-brace: #6a3c00;
+  --syn-atom: #14602c;
+  --syn-match: #ffe14d;
+
+  /* Attribution: a light tint behind the text and a darker underline per author. */
+  --attr-0-tint: #d3e4ff; --attr-0-line: #1f5fbf;
+  --attr-1-tint: #ffdfbf; --attr-1-line: #b3500b;
+  --attr-2-tint: #c9edd2; --attr-2-line: #1d7a3a;
+  --attr-3-tint: #fcd6e8; --attr-3-line: #b0276f;
+  --attr-4-tint: #e3dbff; --attr-4-line: #5b3fc4;
+  --attr-5-tint: #f6eaa4; --attr-5-line: #7a6400;
+  --attr-6-tint: #c2edf0; --attr-6-line: #0d727a;
+  --attr-7-tint: #d8dfe8; --attr-7-line: #44607a;
+  --attr-8-tint: #dfedb2; --attr-8-line: #55700f;
+  --attr-9-tint: #ffd6d0; --attr-9-line: #b92d22;
+  --attr-system-tint: #dde1e6;
+
+  /* Word diff. */
+  --diff-insert: #d7f0dd;
+  --diff-delete: #fbdcd8;
+}

@@ -97,7 +97,7 @@ fn answer(model: &str, task: &str, prompt: &str) -> String {
         "position" => format!(
             "## Reading\n{model} (demo placeholder) reads the thesis as: {topic}.\n\n## Strongest case\n1. A placeholder \
              claim a real model would develop.\n2. A second placeholder claim.\n\n## Objections\n- A placeholder \
-             objection.\n\n## Scope\nA short paper on the thesis.\n\n## Search queries\n{topic}\n{topic} evidence\n{topic} critique"
+             objection.\n\n## Scope\nA short paper on the thesis.\n\n## Search queries\n- {topic}\n- {topic} evidence\n- {topic} critique"
         ),
         "critique" | "outline_review" | "propose" => format!(
             "- {model} (demo placeholder): the plan should state its main claim earlier.\n- It should answer the \

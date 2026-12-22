@@ -6,7 +6,9 @@ use reqwest::Client;
 use serde::Deserialize;
 
 use crate::http::{self, MAX_RESULTS};
-use crate::text::{collapse_ws, doi_url, listed, normalize_doi, page_range, strip_abstract_heading, strip_markup};
+use crate::text::{
+    collapse_ws, doi_url, listed, normalize_doi, page_range, strip_abstract_heading, strip_markup, web_link,
+};
 use crate::{ResearchConfig, Source};
 
 /// Root-level fields only: OpenAlex rejects dotted paths in `select`.
@@ -108,7 +110,11 @@ impl Work {
             volume: clean(biblio.volume.as_deref()),
             issue: clean(biblio.issue.as_deref()),
             pages: first_page.map(|first| page_range(&first, biblio.last_page.as_deref())),
-            url: doi.as_deref().map(doi_url).or(location.landing_page_url).or(self.id),
+            url: doi
+                .as_deref()
+                .map(doi_url)
+                .or_else(|| web_link(location.landing_page_url))
+                .or_else(|| web_link(self.id)),
             doi,
             abstract_text: self.abstract_inverted_index.as_ref().and_then(abstract_text),
             kind: kind.to_owned(),

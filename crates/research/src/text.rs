@@ -135,6 +135,11 @@ pub(crate) fn doi_url(doi: &str) -> String {
     format!("https://doi.org/{}", percent_encode(doi, "%#?"))
 }
 
+/// A link from an index record, kept only if it is a web address: these are shown as links to the reader.
+pub(crate) fn web_link(link: Option<String>) -> Option<String> {
+    link.map(|l| l.trim().to_owned()).filter(|l| l.starts_with("https://") || l.starts_with("http://"))
+}
+
 /// Percent-encodes what may not appear literally in a URL, plus `extra`.
 pub(crate) fn percent_encode(s: &str, extra: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -209,6 +214,15 @@ pub(crate) fn fold_ascii(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_web_addresses_are_kept_as_links() {
+        assert_eq!(web_link(Some(" https://example.org/a ".into())).as_deref(), Some("https://example.org/a"));
+        for unsafe_link in ["javascript:alert(1)", "data:text/html,x", "//example.org", "ftp://example.org", ""] {
+            assert_eq!(web_link(Some(unsafe_link.into())), None, "{unsafe_link}");
+        }
+        assert_eq!(web_link(None), None);
+    }
 
     #[test]
     fn markup_is_removed_and_entities_decoded() {

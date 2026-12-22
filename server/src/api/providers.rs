@@ -3,7 +3,6 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use llm::ProviderConfig;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -117,28 +116,7 @@ fn client(
     base_url: &str,
     sealed_key: Option<&[u8]>,
 ) -> ApiResult<Arc<dyn llm::Provider>> {
-    if kind == ProviderKind::Demo {
-        if !app.cfg.demo_provider {
-            return Err(AppError::bad("The demo provider is turned off on this server."));
-        }
-        return Ok(Arc::new(demo::Demo { delay: app.cfg.demo_delay }));
-    }
-    let api_key = match sealed_key {
-        Some(sealed) => Some(
-            app.crypto
-                .open(sealed)
-                .ok_or_else(|| AppError::bad("The stored API key could not be read. Enter it again."))?,
-        ),
-        None => None,
-    };
-    llm::build(&ProviderConfig {
-        kind: if kind == ProviderKind::Anthropic { llm::Kind::Anthropic } else { llm::Kind::OpenAi },
-        base_url: base_url.to_owned(),
-        api_key,
-        allow_private_hosts: app.cfg.allow_private_hosts,
-        timeout: app.cfg.llm_timeout,
-    })
-    .map_err(|e| AppError::bad(e.to_string()))
+    app.provider(kind, base_url, sealed_key).map_err(AppError::bad)
 }
 
 fn concurrency(requested: Option<i64>) -> ApiResult<i64> {

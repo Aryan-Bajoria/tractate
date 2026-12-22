@@ -175,8 +175,8 @@ The most serious counter-arguments and limits, including the ones you find harde
 What a paper of about {words} words should cover, and what it should leave out.
 
 ## Search queries
-Four to six keyword queries for scholarly indexes, one per line, that would find both the supporting evidence and the \
-         opposing work.
+Four to six keyword queries for scholarly indexes, as a bulleted list, that would find both the supporting evidence \
+         and the opposing work.
 
 Be specific to this thesis. Cite nothing: no sources have been retrieved yet.",
         tag("thesis", thesis)
