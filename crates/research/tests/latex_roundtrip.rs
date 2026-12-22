@@ -160,7 +160,7 @@ async fn the_bibliography_compiles_with_pdflatex_and_bibtex() {
     for expected in [
         // OpenAlex and Crossref describe this article; it is listed once, with every field.
         r"\bibitem[Bran et~al.(2024)Bran, Cox, Schilter, Baldassari, White, and Schwaller]{bran2024augmenting}",
-        r"\newblock {Augmenting large language models with chemistry tools}. \newblock \emph{Nature Machine Intelligence}, 6\penalty0 (5):\penalty0 525--535, 2024. \newblock \doi{10.1038/s42256-024-00832-8}. \newblock URL \url{https://doi.org/10.1038/s42256-024-00832-8}.",
+        r"\newblock {Augmenting large language models with chemistry tools}. \newblock \emph{Nature Machine Intelligence}, 6\penalty0 (5):\penalty0 525--535, 2024. \newblock \doi{10.1038/s42256-024-00832-8}. \bibitem",
         // The bioRxiv preprint is folded into the article it became.
         r"\bibitem[Herger et~al.(2025)Herger, Kajba, Buckley, Cunha, Strom, and Findlay]{herger2025high}",
         r"\newblock In \emph{Research and Advanced Technology for Digital Libraries}, pages 230--241. 2005. \newblock \doi{10.1007/11551362_21}.",
@@ -172,10 +172,10 @@ async fn the_bibliography_compiles_with_pdflatex_and_bibtex() {
         r"\bibitem[Dupont()]{dupontndyear} {\'{E}}lodie Dupont.",
         r"\newblock {\'{E}tude sur les DOIs: 100\% Literal\_Underscores \#1}.",
         r"\doi{10.1002/(sici)1098-1004(1998)11:5<410::aid-humu10>3.3.co;2-#}",
-        r"\url{https://doi.org/10.1002/(sici)1098-1004(1998)11:5\%3C410::aid-humu10\%3E3.3.co;2-\%23}",
         r"\bibitem[{A [bracketed] (title) without}()]{anonndbracketed}",
     ] {
-        assert!(bbl.contains(expected), "missing from the bibliography: {expected}\n{bbl}");
+        assert!(bbl.contains(expected), "missing from the bibliography: {expected}");
     }
+    assert!(!bbl.contains(r"\url{https://doi.org/"), "a DOI is not repeated as a resolver link");
     assert_eq!(bbl.matches("{herger").count(), 1);
 }

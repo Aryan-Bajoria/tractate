@@ -97,6 +97,7 @@ fn entry(source: &Source) -> String {
     let number = if entry_type == "article" { text(&source.issue) } else { String::new() };
     let doi = source.doi.as_deref().filter(|doi| is_literal_safe(doi)).unwrap_or_default();
     let eprint = source.doi.as_deref().filter(|_| source.kind == "preprint").and_then(arxiv_id);
+    let eprint = eprint.map(field_text).unwrap_or_default();
 
     let mut out = format!("@{entry_type}{{{},\n", source.key);
     let mut field = |name: &str, value: &str| {
@@ -113,9 +114,11 @@ fn entry(source: &Source) -> String {
     field("number", &number);
     field("pages", &text(&source.pages));
     field("doi", doi);
-    field("url", &source.url.as_deref().map(url).unwrap_or_default());
-    field("eprint", &eprint.map(field_text).unwrap_or_default());
-    field("archiveprefix", if eprint.is_some() { "arXiv" } else { "" });
+    // The DOI is printed as a link already, so a resolver address for it would only repeat it.
+    let link = source.url.as_deref().filter(|link| doi.is_empty() || !is_doi_link(link));
+    field("url", &link.map(url).unwrap_or_default());
+    field("eprint", &eprint);
+    field("archiveprefix", if eprint.is_empty() { "" } else { "arXiv" });
     if authors.is_empty() {
         // natbib then builds the citation label from `key`: a short title, braced
         // so that a `]` or `(` in it cannot end the label early.
@@ -138,6 +141,12 @@ fn field_text(raw: &str) -> String {
 }
 
 /// A DOI is written as it is; one that could unbalance the entry is left out.
+fn is_doi_link(link: &str) -> bool {
+    ["https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/"]
+        .iter()
+        .any(|prefix| link.starts_with(prefix))
+}
+
 fn is_literal_safe(doi: &str) -> bool {
     doi.chars().all(|c| c.is_ascii_graphic() && !r"{}\".contains(c))
 }
@@ -332,7 +341,6 @@ mod tests {
   number = {5},
   pages = {525--535},
   doi = {10.1038/s42256-024-00832-8},
-  url = {https://doi.org/10.1038/s42256-024-00832-8},
 }
 ";
         assert_eq!(to_bibtex(&[article]), expected);
@@ -449,9 +457,11 @@ mod tests {
             "https://doi.org/10.1002/(sici)1098-1004(1998)11:5%3C410::aid-humu10%3E3.3.co;2-%23",
         );
         assert!(sici.contains("  doi = {10.1002/(sici)1098-1004(1998)11:5<410::aid-humu10>3.3.co;2-#},\n"));
-        assert!(sici.contains(
-            r"  url = {https://doi.org/10.1002/(sici)1098-1004(1998)11:5\%3C410::aid-humu10\%3E3.3.co;2-\%23},"
-        ));
+        assert!(!sici.contains("url ="), "a resolver link only repeats the DOI: {sici}");
+
+        // Without a usable DOI, the resolver link is the only way to the work, so it stays.
+        let unsafe_doi = with("10.1/a{b", "https://doi.org/10.1/a%7Bb");
+        assert!(unsafe_doi.contains(r"  url = {https://doi.org/10.1/a\%7Bb},"), "{unsafe_doi}");
 
         let odd = with("10.3892/ijo_00000353", "https://example.org/~user/a_b?x=1&y=2#frag ment{}");
         assert!(odd.contains("  doi = {10.3892/ijo_00000353},\n"), "{odd}");

@@ -21,7 +21,7 @@ All routes are under `/api`. Bodies are JSON. Shapes are defined in `web/src/lib
 | POST | `/api/auth/register` | `RegisterRequest` | `User` (sets cookie). `accept_terms` and `confirm_age` must be `true`. |
 | POST | `/api/auth/login` | `{email, password}` | `User` (sets cookie) |
 | POST | `/api/auth/logout` | | `204` |
-| POST | `/api/unsubscribe` | `{token}` | `{email_hint}`. Turns marketing email off. No sign-in needed. |
+| POST | `/api/unsubscribe` | `{token}`, or `?token=` in the query | `{email_hint}`. Turns marketing email off. No sign-in needed. The query form is what mail clients use for one-click unsubscribe. |
 | GET | `/health` | | `{"status":"ok"}` |
 
 Legal slugs: `terms`, `privacy`, `cookies`, `refunds`, `acceptable-use`, `copyright`, `subprocessors`, `dpa`, `ai-disclosure`, `licenses`.

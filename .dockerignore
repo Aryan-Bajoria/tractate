@@ -1,0 +1,10 @@
+target
+data
+**/node_modules
+web/dist
+web/dist-mock
+web/test-results
+.git
+.env
+.agents
+.claude

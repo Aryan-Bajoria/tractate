@@ -20,6 +20,16 @@ pub fn escape_text(s: &str) -> String {
     out
 }
 
+/// Whether every letter of `s` survives `escape_text`. Text in a script that cannot be set here does not,
+/// and would be printed with holes in it.
+pub fn is_typesettable(s: &str) -> bool {
+    s.chars().filter(|c| c.is_alphabetic() && !c.is_ascii()).all(|c| {
+        let mut out = String::new();
+        push_char(&mut out, c);
+        !out.is_empty()
+    })
+}
+
 /// Rewrites every non-ASCII character in LaTeX source. ASCII passes through
 /// untouched, so existing markup keeps its meaning.
 pub fn asciify(s: &str) -> String {
@@ -238,6 +248,14 @@ fn math_symbol(c: char) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_text_that_keeps_all_its_letters_is_typesettable() {
+        assert!(is_typesettable("Łódź, Gödel and Ñandú: a naïve α–β study"));
+        assert!(!is_typesettable("深度学习 for vision"));
+        assert!(!is_typesettable("Сергей Князев"));
+        assert!(is_typesettable(""));
+    }
 
     #[test]
     fn accents_become_macros() {

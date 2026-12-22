@@ -5,14 +5,15 @@ use std::process::ExitCode;
 use tractate::config::Config;
 use tractate::email::{self, Announcement};
 use tractate::state::{App, AppState};
-use tractate::{api, retention, swarm};
+use tractate::{api, auth, retention, swarm};
 
-const USAGE: &str = "usage: tractate [serve | worker | purge | broadcast <subject> <text-file>]
+const USAGE: &str = "usage: tractate [serve | worker | purge | set-password <email> | broadcast <subject> <text-file>]
 
-  serve      run the web server (and the run worker, unless WORKER=0)
-  worker     run only the worker that executes queued runs
-  purge      delete everything that has outlived its retention limit, then exit
-  broadcast  email an announcement to everyone who opted in to product news
+  serve         run the web server (and the run worker, unless WORKER=0)
+  worker        run only the worker that executes queued runs
+  purge         delete everything that has outlived its retention limit, then exit
+  set-password  set an account's password, read from standard input, and sign it out everywhere
+  broadcast     email an announcement to everyone who opted in to product news
 
 Settings are read from environment variables; see .env.example.";
 
@@ -30,6 +31,7 @@ async fn main() -> ExitCode {
         [] | ["serve"] => serve(true).await,
         ["worker"] => serve(false).await,
         ["purge"] => purge().await,
+        ["set-password", email] => set_password(email).await,
         ["broadcast", subject, file] => broadcast(subject, file).await,
         _ => {
             eprintln!("{USAGE}");
@@ -80,6 +82,29 @@ async fn start() -> anyhow::Result<AppState> {
 
 async fn purge() -> anyhow::Result<()> {
     println!("{:?}", retention::purge(&start().await?).await?);
+    Ok(())
+}
+
+/// For a person who has lost their password: the operator sets a new one after checking who is asking.
+async fn set_password(email: &str) -> anyhow::Result<()> {
+    let app = start().await?;
+    let email = auth::normalize_email(email).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let mut password = String::new();
+    std::io::stdin().read_line(&mut password)?;
+    let password = password.trim_end_matches(['\r', '\n']).to_owned();
+    auth::check_password(&password).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let hash = auth::hash_password(password).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+    let changed = sqlx::query("UPDATE users SET password_hash = ? WHERE email = ?")
+        .bind(hash)
+        .bind(&email)
+        .execute(&app.store.db)
+        .await?;
+    anyhow::ensure!(changed.rows_affected() == 1, "no account has the email {email}");
+    sqlx::query("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = ?)")
+        .bind(&email)
+        .execute(&app.store.db)
+        .await?;
+    println!("password set for {email}; all of its sessions were ended");
     Ok(())
 }
 

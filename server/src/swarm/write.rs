@@ -7,6 +7,7 @@ use futures::future::{join_all, try_join_all};
 use futures::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use tex::doc;
+use tex::unicode::is_typesettable;
 
 use super::parts::paper_block;
 use super::prompts::{self, PartView, Said, SectionBrief};
@@ -241,6 +242,10 @@ async fn research(ctx: &Ctx, thesis: &str, brief: &Brief, effort: &Effort) -> Ru
     for problem in problems {
         ctx.warn(format!("A literature index could not be searched ({problem}).")).await?;
     }
+    // A record whose title or author names cannot be typeset would be cited with holes in it.
+    candidates.retain(|s| {
+        !s.title.trim().is_empty() && std::iter::once(&s.title).chain(&s.authors).all(|t| is_typesettable(t))
+    });
     let mut candidates = research::dedupe(candidates);
     candidates.truncate(effort.candidates);
     research::assign_keys(&mut candidates);

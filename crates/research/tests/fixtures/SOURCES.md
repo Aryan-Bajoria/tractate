@@ -8,15 +8,30 @@ What was changed, and nothing else:
 
 - OpenAlex and Crossref records keep only the keys this crate asks for with
   `select=`; key names, nesting and values are untouched.
-- Long OpenAlex abstract indexes are cut to their first words and long author
-  lists to their first authors in `openalex_edge_cases.json`; two long Crossref
-  abstracts are cut at a sentence end. `openalex_works.json` is not cut.
+- Long OpenAlex abstract indexes are cut to their first 30 words and long
+  author lists to their first authors in `openalex_edge_cases.json`. Four
+  Crossref abstracts (10.1101/2024.04.01.587366, 10.31168/2305-6754.2023.1.05,
+  10.1038/srep16696, 10.5902/1980509867978) are cut at a sentence end, to 70
+  words or fewer. `openalex_works.json` is not cut.
 - Records marked **derived** below are a real record with one field altered,
   because no real sample of that case was found.
 
-Bibliographic metadata is factual. OpenAlex publishes its data under CC0;
-Crossref metadata is not subject to copyright; arXiv metadata is CC0. The
-licence of each repository the recordings were copied from is noted anyway.
+Titles, names, dates and identifiers are facts. OpenAlex licenses its data as
+CC0; Crossref asserts no ownership of individual items of bibliographic
+metadata; arXiv declares its descriptive metadata, abstracts included, CC0.
+Abstracts are the one part a publisher or author may hold copyright in, so
+only these are kept whole:
+
+- the abstract of 10.1038/s42256-024-00832-8, in both the OpenAlex and the
+  Crossref fixture, because two tests compare the full text. The article is
+  CC BY 4.0 according to the `license` entries of the recorded Crossref
+  response and `primary_location.license` in the OpenAlex one. Authors, title
+  and DOI are in the record itself.
+- arXiv summaries, in the arXiv feeds and in OpenAlex's record of
+  arXiv:2304.05376.
+
+Every other abstract is a short excerpt. The licence of each repository the
+recordings were copied from is noted below.
 
 ## OpenAlex
 

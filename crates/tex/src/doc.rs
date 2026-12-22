@@ -311,6 +311,7 @@ pub fn skeleton(s: &Skeleton) -> String {
 \usepackage{{microtype}}
 \usepackage[round]{{natbib}}
 \usepackage[hidelinks,pdfusetitle]{{hyperref}}
+\usepackage{{doi}}
 \hypersetup{{pdfcreator={{{brand}}},pdfkeywords={{AI-generated text}}}}
 \newcommand{{\aistatement}}[1]{{\section*{{AI-generation statement}}#1}}
 
