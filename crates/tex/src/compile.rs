@@ -141,10 +141,9 @@ impl Compiler {
         out.ms = started.elapsed().as_millis() as u64;
         if let (Some(path), Some(pdf)) = (&cached, &out.pdf) {
             let (path, pdf) = (path.clone(), pdf.clone());
-            match tokio::task::spawn_blocking(move || store(&path, &pdf, MAX_CACHE_BYTES)).await {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => tracing::warn!("could not cache PDF: {e}"),
-                Err(e) => tracing::warn!("could not cache PDF: {e}"),
+            let stored = tokio::task::spawn_blocking(move || store(&path, &pdf, MAX_CACHE_BYTES)).await;
+            if let Err(e) = stored.map_err(std::io::Error::other).flatten() {
+                tracing::warn!("could not cache PDF: {e}");
             }
         }
         out

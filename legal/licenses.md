@@ -1,6 +1,6 @@
 ---
 title: "Open-source licenses"
-version: "2026-12-22"
+version: "2026-12-23"
 ---
 
 This service is built with open-source software. Each component below is used under the license shown, and remains
