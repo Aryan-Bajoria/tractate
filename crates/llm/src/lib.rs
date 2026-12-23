@@ -13,6 +13,10 @@ mod presets;
 
 pub use presets::{Preset, presets};
 
+/// The most a provider may send in answer to one request that is read whole: far more than a reply or a model
+/// list holds, and little enough to parse without straining the server.
+pub(crate) const MAX_REPLY_BYTES: usize = 8 << 20;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {

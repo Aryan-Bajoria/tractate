@@ -75,6 +75,10 @@ async fn serve(web: bool) -> anyhow::Result<()> {
             "ALLOW_UNCONFINED_BUILDS is on and this system cannot confine programs: a paper's LaTeX can read any \
              file this server can. Use this only where everyone with an account is trusted."
         ),
+        (None, Some(sandbox)) if !sandbox.blocks_network() => tracing::warn!(
+            "this kernel confines the files TeX and pandoc can reach but not their network access, which needs \
+             Linux 6.7 or later"
+        ),
         _ => {}
     }
     if !web {

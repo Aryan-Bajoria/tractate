@@ -2,9 +2,9 @@
 //!
 //! A program is started directly, never through a shell, with a cleared environment and hard limits on time,
 //! memory and output. On Linux the kernel also confines it (Landlock): it can read the system's program and
-//! TeX trees, read and write its own work directory, and reach nothing else, the network included. That is
-//! what keeps a document from pulling the server's own files into its output; TeX's `openin_any` setting
-//! alone does not cover every primitive.
+//! TeX trees, read and write its own work directory, and open no other file. From Linux 6.7 it cannot open a
+//! network connection either. That is what keeps a document from pulling the server's own files into its
+//! output; TeX's `openin_any` setting alone does not cover every primitive.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -14,8 +14,11 @@ use tokio::process::Command;
 
 /// The file in the work directory that collects what the programs print.
 pub const CONSOLE: &str = "console.txt";
-const MAX_FILE_BYTES: u64 = 64 << 20;
-const MAX_DIR_BYTES: u64 = 256 << 20;
+/// The largest file a program may write, and so the largest [`read_output`] ever has to read.
+pub const MAX_FILE_BYTES: u64 = 32 << 20;
+const MAX_DIR_BYTES: u64 = 128 << 20;
+/// A build leaves a few dozen files; far more means something is filling the directory.
+const MAX_DIR_ENTRIES: usize = 4096;
 const MAX_MEMORY_BYTES: u64 = 2 << 30;
 const WATCH_EVERY: Duration = Duration::from_millis(250);
 
@@ -64,6 +67,12 @@ impl Sandbox {
         self.confined
     }
 
+    /// Whether confined programs are also cut off from the network, which needs a newer kernel than
+    /// confinement of files does.
+    pub fn blocks_network(self) -> bool {
+        self.confined && confine::blocks_network()
+    }
+
     /// Whether a confined program could read `path`, which must therefore hold nothing private.
     pub fn exposes(path: &Path) -> bool {
         let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
@@ -110,7 +119,12 @@ impl Sandbox {
             tokio::select! {
                 status = child.wait() => break Some(status.map_err(|e| e.to_string())?),
                 () = &mut deadline => break None,
-                _ = watch.tick() => if dir_bytes(dir) > MAX_DIR_BYTES { break None },
+                _ = watch.tick() => {
+                    let dir = dir.to_owned();
+                    if tokio::task::spawn_blocking(move || is_overfull(&dir)).await.unwrap_or(false) {
+                        break None;
+                    }
+                }
             }
         };
         if status.is_none() {
@@ -125,11 +139,45 @@ impl Sandbox {
     }
 }
 
-/// The size of everything in `dir`, folders within it included. Links are not followed.
-fn dir_bytes(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
-    let size = |meta: std::fs::Metadata, path: &Path| if meta.is_dir() { dir_bytes(path) } else { meta.len() };
-    entries.flatten().filter_map(|e| Some(size(e.metadata().ok()?, &e.path()))).sum()
+fn is_overfull(dir: &Path) -> bool {
+    let (bytes, entries) = usage(dir);
+    bytes > MAX_DIR_BYTES || entries > MAX_DIR_ENTRIES
+}
+
+/// The bytes and the number of entries in `dir`, folders within it included. Links are not followed.
+fn usage(dir: &Path) -> (u64, usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return (0, 0) };
+    entries.flatten().filter_map(|e| Some((e.metadata().ok()?, e.path()))).fold(
+        (0, 0),
+        |(bytes, count), (meta, path)| {
+            let (inner_bytes, inner_count) = if meta.is_dir() { usage(&path) } else { (meta.len(), 0) };
+            (bytes + inner_bytes, count + inner_count + 1)
+        },
+    )
+}
+
+/// Reads a file that a program left in its work directory, if it is a plain file of at most `max` bytes.
+/// A link is refused, so a program cannot hand the server a file from somewhere else.
+pub async fn read_output(dir: &Path, name: &str, max: u64) -> std::io::Result<Vec<u8>> {
+    let path = dir.join(name);
+    let read = move || {
+        let mut options = std::fs::File::options();
+        options.read(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
+        let mut file = options.open(path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        if meta.len() > max {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        let mut bytes = Vec::with_capacity(meta.len() as usize);
+        std::io::Read::read_to_end(&mut file, &mut bytes)?;
+        Ok(bytes)
+    };
+    tokio::task::spawn_blocking(read).await.map_err(std::io::Error::other)?
 }
 
 /// Puts the program in its own process group and caps what it may use.
@@ -195,6 +243,13 @@ mod confine {
         ruleset(Path::new("/")).is_ok()
     }
 
+    pub fn blocks_network() -> bool {
+        let network = Ruleset::default()
+            .set_compatibility(CompatLevel::HardRequirement)
+            .handle_access(AccessNet::from_all(NEWEST));
+        network.and_then(|ruleset| ruleset.create()).is_ok()
+    }
+
     /// Makes the program confine itself to `dir` and the system trees just before it starts.
     pub fn apply(cmd: &mut Command, dir: &Path) -> Result<OwnedFd, String> {
         let ruleset = ruleset(dir).map_err(|e| format!("could not confine the program: {e}"))?;
@@ -221,6 +276,10 @@ mod confine {
     use tokio::process::Command;
 
     pub fn available() -> bool {
+        false
+    }
+
+    pub fn blocks_network() -> bool {
         false
     }
 
@@ -290,10 +349,48 @@ mod tests {
     #[tokio::test]
     async fn a_program_that_fills_its_directory_is_stopped() {
         let sandbox = Sandbox::detect(true).unwrap();
+        let big = "mkdir deep; i=0; while [ $i -lt 20 ]; do head -c 30000000 /dev/zero > deep/f$i; i=$((i+1)); done";
+        let many = "i=0; while [ $i -lt 6000 ]; do : > e$i; i=$((i+1)); done";
+        for fill in [big, many] {
+            let dir = tempfile::tempdir().unwrap();
+            let started = std::time::Instant::now();
+            let script = format!("{fill}; sleep 30");
+            assert_eq!(sandbox.run(dir.path(), &["sh", "-c", &script], &[], TIMEOUT).await.unwrap(), None, "{fill}");
+            assert!(started.elapsed() < Duration::from_secs(15));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_confined_program_cannot_open_a_connection() {
+        let Some(sandbox) = Sandbox::detect(false).filter(|sandbox| sandbox.blocks_network()) else {
+            eprintln!("skipped: this kernel cannot cut programs off from the network");
+            return;
+        };
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let fill = "mkdir deep; i=0; while [ $i -lt 20 ]; do head -c 30000000 /dev/zero > deep/f$i; i=$((i+1)); done; sleep 30";
-        let started = std::time::Instant::now();
-        assert_eq!(sandbox.run(dir.path(), &["sh", "-c", fill], &[], TIMEOUT).await.unwrap(), None);
-        assert!(started.elapsed() < Duration::from_secs(15));
+        let dial = format!("echo hello > /dev/tcp/127.0.0.1/{}", listener.local_addr().unwrap().port());
+        let confined = sandbox.run(dir.path(), &["bash", "-c", &dial], &[], TIMEOUT).await.unwrap();
+        assert_ne!(confined, Some(0));
+        assert!(listener.accept().is_err(), "nothing reached the listener");
+
+        let free = Sandbox { confined: false };
+        assert_eq!(free.run(dir.path(), &["bash", "-c", &dial], &[], TIMEOUT).await.unwrap(), Some(0));
+        assert!(listener.accept().is_ok(), "the same program connects when it is not confined");
+    }
+
+    #[tokio::test]
+    async fn only_plain_files_of_a_bounded_size_are_read_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.txt"), "TOP-SECRET").unwrap();
+        std::fs::write(dir.path().join("out.txt"), "result").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), dir.path().join("link.txt")).unwrap();
+
+        assert_eq!(read_output(dir.path(), "out.txt", 6).await.unwrap(), b"result");
+        let too_large = read_output(dir.path(), "out.txt", 5).await.unwrap_err();
+        assert_eq!(too_large.kind(), std::io::ErrorKind::FileTooLarge);
+        assert!(read_output(dir.path(), "link.txt", 100).await.is_err(), "a link out of the directory is not followed");
+        assert!(read_output(dir.path(), "missing.txt", 100).await.is_err());
     }
 }

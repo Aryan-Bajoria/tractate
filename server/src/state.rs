@@ -22,12 +22,12 @@ use crate::swarm::demo::Demo;
 const DATABASE: &str = "tractate.db";
 pub const PDF_CACHE: &str = "pdf-cache";
 const CONVERSIONS_AT_ONCE: usize = 2;
-/// Requests one person may have waiting for their turn to build.
-const MAX_WAITING_BUILDS: usize = 4;
+/// Requests one person may have waiting for their turn.
+const MAX_WAITING: usize = 4;
 /// Event streams one person may hold open: enough for a paper in each of many browser tabs.
 const MAX_STREAMS: usize = 12;
 
-/// One PDF build or conversion at a time for each person, so that nobody can occupy every slot.
+/// One slow piece of work at a time for each person, so that nobody can occupy every slot.
 #[derive(Default)]
 pub struct Turns(Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>);
 
@@ -37,10 +37,10 @@ impl Turns {
             let mut turns = self.0.lock().unwrap();
             turns.retain(|_, turn| Arc::strong_count(turn) > 1);
             let turn = turns.entry(user_id.to_owned()).or_default().clone();
-            // The map holds one reference and this request another; the rest are builds ahead of it.
-            if Arc::strong_count(&turn) - 2 > MAX_WAITING_BUILDS {
+            // The map holds one reference and this request another; the rest are requests ahead of it.
+            if Arc::strong_count(&turn) - 2 > MAX_WAITING {
                 return Err(AppError::RateLimited(
-                    "Several of your builds are still running. Try again shortly.".into(),
+                    "Several of your requests are still being worked on. Try again shortly.".into(),
                 ));
             }
             turn
@@ -93,7 +93,10 @@ pub struct App {
     pub sandbox: Option<Sandbox>,
     pub compiler: Compiler,
     pub conversions: Semaphore,
+    /// Turns at building a PDF or converting a paper.
     pub turns: Turns,
+    /// Turns at asking a provider for its models. Its address is the person's to choose, and it may answer slowly.
+    pub provider_tests: Turns,
     pub streams: Streams,
     pub legal: Legal,
     pub limiter: LoginLimiter,
@@ -150,6 +153,7 @@ impl App {
             compiler: Compiler::new(sandbox, Some(cache), cfg.latex_timeout, compiles_at_once),
             conversions: Semaphore::new(CONVERSIONS_AT_ONCE),
             turns: Turns::default(),
+            provider_tests: Turns::default(),
             streams: Streams::default(),
             legal: Legal::load(&cfg)?,
             limiter: LoginLimiter::default(),

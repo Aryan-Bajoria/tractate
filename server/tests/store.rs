@@ -11,6 +11,7 @@ use futures::StreamExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tractate::models::RunStatus;
+use tractate::store::Commit;
 
 const THESIS: &str = "Short sentences are easier to read than long ones.";
 
@@ -173,6 +174,12 @@ async fn histories_and_save_notes_are_bounded() {
         assert_eq!((refused.status.as_u16(), refused.error_code().as_str()), (422, "unprocessable"));
         assert!(refused.json()["error"]["message"].as_str().unwrap().contains("limit of 2000 versions"));
     }
+    // A run that was already under way stops here too.
+    let store = &server.app.store;
+    let commit =
+        Commit { author: store.human_author(&paper).await.unwrap(), kind: "agent", message: "m", run_id: None };
+    let by_a_run = store.commit(&paper, commit, &edited, "").await.unwrap_err();
+    assert!(by_a_run.to_string().contains("limit of 2000 versions"), "{by_a_run}");
 }
 
 #[tokio::test]

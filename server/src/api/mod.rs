@@ -151,7 +151,9 @@ fn is_same_origin(cfg: &Config, method: &Method, headers: &HeaderMap) -> bool {
         return true;
     }
     let text = |name: HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
-    if matches!(text(HeaderName::from_static("sec-fetch-site")), Some("cross-site" | "same-site")) {
+    let fetch_site = text(HeaderName::from_static("sec-fetch-site")).map(str::to_ascii_lowercase);
+    // A request with two Origin headers did not come from a browser's page; only the first would be compared.
+    if matches!(fetch_site.as_deref(), Some("cross-site" | "same-site")) || headers.get_all(ORIGIN).iter().count() > 1 {
         return false;
     }
     match text(ORIGIN) {
@@ -241,7 +243,8 @@ mod tests {
         assert!(post(&[("origin", "https://papers.example:8443"), ("host", "papers.example:8443")]));
         assert!(!post(&[("origin", "http://papers.example"), ("host", "papers.example")]), "plain HTTP is not us");
         assert!(!post(&[("origin", "null")]));
-        assert!(!post(&[("sec-fetch-site", "cross-site")]));
+        assert!(!post(&[("sec-fetch-site", "cross-site")]) && !post(&[("sec-fetch-site", "Cross-Site")]));
+        assert!(!post(&[("origin", "https://papers.example"), ("origin", "https://evil.example")]), "two origins");
         assert!(!post(&[("sec-fetch-site", "same-site"), ("origin", "https://papers.example")]));
         assert!(post(&[("sec-fetch-site", "same-origin"), ("origin", "https://papers.example")]));
     }

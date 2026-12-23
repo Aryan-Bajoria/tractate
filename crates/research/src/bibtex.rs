@@ -66,6 +66,11 @@ fn suffix(mut n: usize) -> String {
     letters.iter().rev().collect()
 }
 
+/// BibTeX's buffers are finite, and a record beyond these is damaged or hostile. Further authors become
+/// "and others"; a longer name is cut.
+const MAX_AUTHORS: usize = 100;
+const MAX_NAME_CHARS: usize = 300;
+
 /// One entry per source, in order, separated by a blank line. Sources whose
 /// key is empty, unusable in BibTeX or already used are left out.
 pub fn to_bibtex(sources: &[Source]) -> String {
@@ -91,7 +96,10 @@ fn entry(source: &Source) -> String {
         _ => ("misc", "howpublished"),
     };
     let text = |value: &Option<String>| value.as_deref().map(field_text).unwrap_or_default();
-    let authors: Vec<String> = source.authors.iter().filter_map(|name| author(name)).collect();
+    let mut authors: Vec<String> = source.authors.iter().take(MAX_AUTHORS).filter_map(|name| author(name)).collect();
+    if source.authors.len() > MAX_AUTHORS && !authors.is_empty() {
+        authors.push("others".into());
+    }
     let year = source.year.map(|year| year.to_string()).unwrap_or_default();
     // Outside @article, `number` numbers a book in a series, which an issue is not.
     let number = if entry_type == "article" { text(&source.issue) } else { String::new() };
@@ -160,6 +168,8 @@ fn url(raw: &str) -> String {
 
 /// One name of the `author` field, or `None` when nothing of it can be typeset.
 fn author(raw: &str) -> Option<String> {
+    let raw: String = raw.chars().take(MAX_NAME_CHARS).collect();
+    let raw = raw.as_str();
     let whole = field_text(raw);
     if !whole.contains(|c: char| c.is_ascii_alphanumeric()) {
         return None;
@@ -487,6 +497,20 @@ mod tests {
             let entry = to_bibtex(&[Source { doi: Some(unsafe_doi.into()), ..source("Ann Lee", None, "T") }]);
             assert!(!entry.contains("doi ="), "{unsafe_doi} would not survive TeX: {entry}");
         }
+    }
+
+    #[test]
+    fn endless_author_lists_and_names_are_cut() {
+        let letter = |n: usize| char::from(b'a' + n as u8);
+        let name = |n: usize| format!("Ann Lee{}{}", letter(n / 26), letter(n % 26));
+        let crowd = Source { authors: (0..150).map(name).collect(), ..source("", None, "T") };
+        let bib = to_bibtex(&[crowd]);
+        assert_eq!(bib.matches(" and ").count(), MAX_AUTHORS, "{bib}");
+        assert!(bib.contains("Leedv") && bib.contains(" and others}") && !bib.contains("Leedw"), "{bib}");
+
+        let endless = format!("R&D {}", "\\".repeat(5000));
+        let author_line = to_bibtex(&[source(&endless, None, "T")]).lines().nth(1).unwrap().to_owned();
+        assert!(author_line.len() < 20_000, "BibTeX holds at most 20,000 characters of a name: {}", author_line.len());
     }
 
     const HOSTILE: [&str; 13] = [

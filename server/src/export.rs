@@ -14,10 +14,13 @@ use crate::models::{Author, PaperSummary, VersionFull};
 use crate::state::AppState;
 use crate::store::StoredSource;
 use tex::blame::Span;
-use tex::sandbox::{CONSOLE, Sandbox};
+use tex::sandbox::{CONSOLE, MAX_FILE_BYTES, Sandbox, read_output};
 
 const PANDOC: &str = "pandoc";
 const PANDOC_TIMEOUT: Duration = Duration::from_secs(60);
+/// The parsed form of a paper is a few hundred kilobytes. It is held in memory about thirty times over while
+/// it is cleaned, so a document written to balloon when parsed is refused instead.
+const MAX_PARSED_BYTES: u64 = 4 << 20;
 /// The only document metadata passed on to pandoc's writers; some other keys name files to read.
 const META_KEYS: [&str; 5] = ["title", "subtitle", "author", "date", "abstract"];
 /// Markdown that any renderer reads: citations written out, no pandoc-only attribute syntax.
@@ -204,10 +207,10 @@ async fn convert(sandbox: Sandbox, source: &Source<'_>, writer: &str, format: &F
         "--output=parsed.json",
     ];
     run_pandoc(sandbox, dir.path(), &read).await?;
-    let parsed = tokio::fs::read(dir.path().join("parsed.json")).await.map_err(anyhow::Error::from)?;
-    let mut document: Value = serde_json::from_slice(&parsed).map_err(anyhow::Error::from)?;
-    make_inert(&mut document);
-    tokio::fs::write(dir.path().join("clean.json"), document.to_string()).await.map_err(anyhow::Error::from)?;
+    let parsed = produced(dir.path(), "parsed.json", MAX_PARSED_BYTES).await?;
+    let clean = inert(&parsed).map_err(anyhow::Error::from)?;
+    drop(parsed);
+    tokio::fs::write(dir.path().join("clean.json"), clean).await.map_err(anyhow::Error::from)?;
 
     let output = format!("--output=out.{}", format.id);
     let to = format!("--to={writer}");
@@ -219,7 +222,15 @@ async fn convert(sandbox: Sandbox, source: &Source<'_>, writer: &str, format: &F
         write.push("--metadata=keywords:AI-generated text");
     }
     run_pandoc(sandbox, dir.path(), &write).await?;
-    Ok(tokio::fs::read(dir.path().join(format!("out.{}", format.id))).await.map_err(anyhow::Error::from)?)
+    produced(dir.path(), &format!("out.{}", format.id), MAX_FILE_BYTES).await
+}
+
+/// A file pandoc wrote, unless it is larger than a paper can honestly need.
+async fn produced(dir: &Path, name: &str, max: u64) -> ApiResult<Vec<u8>> {
+    read_output(dir, name, max).await.map_err(|e| match e.kind() {
+        std::io::ErrorKind::FileTooLarge => AppError::Unprocessable("The paper is too large to convert.".into()),
+        _ => anyhow::Error::from(e).into(),
+    })
 }
 
 async fn run_pandoc(sandbox: Sandbox, dir: &Path, args: &[&str]) -> ApiResult<()> {
@@ -237,11 +248,14 @@ async fn run_pandoc(sandbox: Sandbox, dir: &Path, args: &[&str]) -> ApiResult<()
     }
 }
 
-fn make_inert(node: &mut Value) {
-    if let Some(meta) = node.get_mut("meta").and_then(Value::as_object_mut) {
+/// The parsed document with only known metadata and nothing a writer would act on.
+fn inert(parsed: &[u8]) -> serde_json::Result<String> {
+    let mut document: Value = serde_json::from_slice(parsed)?;
+    if let Some(meta) = document.get_mut("meta").and_then(Value::as_object_mut) {
         meta.retain(|key, _| META_KEYS.contains(&key.as_str()));
     }
-    strip_active(node);
+    strip_active(&mut document);
+    Ok(document.to_string())
 }
 
 /// Replaces what a writer would act on: images, which it would fetch, and raw markup, which it would copy
@@ -306,7 +320,7 @@ Depth helps \citep{lecun2015}. \input{/etc/hostname} \includegraphics{/etc/hostn
 
     #[test]
     fn images_and_unknown_metadata_are_removed() {
-        let mut doc = json!({
+        let parsed = json!({
             "meta": { "title": {}, "cover-image": {}, "css": {} },
             "blocks": [{ "t": "Para", "c": [
                 { "t": "Image", "c": [["", [], []], [{ "t": "Str", "c": "alt" }], ["/etc/passwd", ""]] },
@@ -314,8 +328,8 @@ Depth helps \citep{lecun2015}. \input{/etc/hostname} \includegraphics{/etc/hostn
                 { "t": "RawInline", "c": ["html", "<img src=\"/etc/hostname\" />"] },
             ] }, { "t": "RawBlock", "c": ["html", "<img src=\"/etc/hostname\" />"] }],
         });
-        make_inert(&mut doc);
-        let text = doc.to_string();
+        let text = inert(parsed.to_string().as_bytes()).unwrap();
+        let doc: Value = serde_json::from_str(&text).unwrap();
         assert!(!text.contains("Image") && !text.contains("/etc/passwd") && !text.contains("cover-image"));
         assert!(!text.contains("Raw") && !text.contains("/etc/hostname"), "raw markup is dropped: {text}");
         assert_eq!(doc["blocks"][1], json!({ "t": "Para", "c": [] }));
@@ -339,6 +353,22 @@ Depth helps \citep{lecun2015}. \input{/etc/hostname} \includegraphics{/etc/hostn
 
         let by_hand = convert(sandbox, &source(false), PLAIN_MARKDOWN, markdown).await.unwrap();
         assert!(!String::from_utf8(by_hand).unwrap().contains("keywords: AI-generated text"));
+    }
+
+    #[tokio::test]
+    async fn a_paper_that_balloons_when_parsed_is_refused() {
+        let Some(sandbox) = sandbox() else { return };
+        let repeat = |name: char, of: char| format!("\\newcommand{{\\{name}}}{{{}}}\n", format!("\\{of}").repeat(10));
+        let tex = format!(
+            "\\documentclass{{article}}\n\\newcommand{{\\a}}{{x x x x x x x x x x }}\n{}{}{}\\begin{{document}}\n{}\n\\end{{document}}\n",
+            repeat('b', 'a'),
+            repeat('c', 'b'),
+            repeat('d', 'c'),
+            "\\d".repeat(30),
+        );
+        let source = Source { tex: &tex, ..source(false) };
+        let refused = convert(sandbox, &source, PLAIN_MARKDOWN, Format::find("md").unwrap()).await.unwrap_err();
+        assert!(matches!(&refused, AppError::Unprocessable(why) if why.contains("too large")), "{refused:?}");
     }
 
     #[tokio::test]

@@ -228,6 +228,7 @@ pub async fn test(
 ) -> ApiResult<Json<ProviderTest>> {
     let (_, _, kind, base_url, sealed, _, _) = row(&app, &me.id, &id).await?;
     let kind = ProviderKind::parse(&kind).ok_or(AppError::NotFound)?;
+    let _turn = app.provider_tests.take(&me.id).await?;
     let listed = match client(&app, kind, &base_url, sealed.as_deref()) {
         Ok(client) => client.list_models().await.map_err(|e| e.to_string()),
         Err(e) => Err(e.to_string()),

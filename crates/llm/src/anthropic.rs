@@ -9,20 +9,39 @@ use anthropic::types::messages::{
 use anthropic::types::models::ModelListParams;
 use anthropic::{Client, Error};
 use async_trait::async_trait;
+use std::fmt::Write;
 use std::time::Duration;
 
-use crate::{ChatRequest, ChatResponse, Effort, LlmError, Provider, ProviderConfig, Usage, error_text, guard};
+use crate::{
+    ChatRequest, ChatResponse, Effort, LlmError, MAX_REPLY_BYTES, Provider, ProviderConfig, Usage, error_text, guard,
+};
 
 /// A reply may take this many times the wait allowed for any one part of it.
 const WHOLE_REPLY_FACTOR: u32 = 6;
-/// More stream events than a reply of the largest size produces.
-const MAX_EVENTS: usize = 2_000_000;
+/// A stream event carries a few words; one this large is not part of a reply.
+const MAX_EVENT_BYTES: usize = 1 << 20;
+/// The events of one reply, measured as their debug text, which is never shorter than what they add to the
+/// reply. The longest honest reply comes to about a quarter of this.
+const MAX_STREAM_CHARS: usize = 64 << 20;
+/// More models than any account lists.
+const MAX_LISTED_MODELS: usize = 5000;
 
+/// The address is the user's to choose, so the server behind it is not trusted to finish or to stay small.
 pub(crate) struct Anthropic {
     client: Client,
-    /// The longest a whole reply may take. The address is the user's to choose, so the server behind it is
-    /// not trusted to finish.
-    deadline: Duration,
+    /// The longest a model list, or one part of a reply, may take.
+    timeout: Duration,
+    max_stream_chars: usize,
+}
+
+/// Adds up the length of what is written to it.
+struct Length(usize);
+
+impl Write for Length {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        self.0 += text.len();
+        Ok(())
+    }
 }
 
 impl Anthropic {
@@ -35,13 +54,15 @@ impl Anthropic {
             .http_client(http)
             // Bounds the wait for the response to start and each wait for more of the stream.
             .timeout(cfg.timeout)
+            .max_event_bytes(MAX_EVENT_BYTES)
+            .max_response_bytes(MAX_REPLY_BYTES)
             // A redirect could lead to an address that the guard has not checked.
             .max_redirects(0);
         if let Some(key) = &cfg.api_key {
             builder = builder.api_key(key.as_str());
         }
         let client = builder.build().map_err(|error| LlmError::BadRequest(error.to_string()))?;
-        Ok(Self { client, deadline: cfg.timeout * WHOLE_REPLY_FACTOR })
+        Ok(Self { client, timeout: cfg.timeout, max_stream_chars: MAX_STREAM_CHARS })
     }
 
     fn error(&self, error: impl Into<Error>) -> LlmError {
@@ -84,30 +105,38 @@ impl Provider for Anthropic {
         let reply = async {
             let stream = self.client.messages().create_stream(params).accumulate();
             let mut stream = stream.await.map_err(|error| self.error(error))?;
-            let mut events = 0;
-            while stream.try_next().await.map_err(|error| self.error(error))?.is_some() {
-                events += 1;
-                if events > MAX_EVENTS {
+            let mut size = Length(0);
+            while let Some(event) = stream.try_next().await.map_err(|error| self.error(error))? {
+                let _ = write!(size, "{event:?}");
+                if size.0 > self.max_stream_chars {
                     return Err(too_much());
                 }
             }
             stream.final_message().await.map_err(|error| self.error(error))
         };
-        let message = tokio::time::timeout(self.deadline, reply)
-            .await
-            .map_err(|_| LlmError::Unavailable("The provider did not finish its reply in time.".into()))??;
-        to_response(&message)
+        to_response(&in_time(self.timeout * WHOLE_REPLY_FACTOR, reply).await?)
     }
 
     async fn list_models(&self) -> Result<Vec<String>, LlmError> {
-        let params = ModelListParams::new().limit(1000);
-        let mut models = self.client.models().list(params).auto_pager();
-        let mut ids = Vec::new();
-        while let Some(model) = models.try_next().await.map_err(|e| self.error(e))? {
-            ids.push(model.id);
-        }
-        Ok(ids)
+        let listing = async {
+            let params = ModelListParams::new().limit(1000);
+            let mut models = self.client.models().list(params).auto_pager();
+            let mut ids = Vec::new();
+            while let Some(model) = models.try_next().await.map_err(|e| self.error(e))? {
+                ids.push(model.id);
+                if ids.len() == MAX_LISTED_MODELS {
+                    break;
+                }
+            }
+            Ok(ids)
+        };
+        in_time(self.timeout, listing).await
     }
+}
+
+async fn in_time<T>(limit: Duration, work: impl Future<Output = Result<T, LlmError>>) -> Result<T, LlmError> {
+    let late = |_| LlmError::Unavailable("The provider did not finish its reply in time.".into());
+    tokio::time::timeout(limit, work).await.map_err(late)?
 }
 
 type Variant = fn(String) -> LlmError;
@@ -588,6 +617,37 @@ mod tests {
         let error = provider.chat("claude-opus-5-6", &request(Effort::Default)).await.unwrap_err();
         assert_eq!(error, LlmError::Auth("no API key is configured".to_owned()));
         assert!(server.received_requests().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_reply_that_never_stops_is_cut_off() {
+        let server = MockServer::start().await;
+        serve(&server, stream(&[text(&"word ".repeat(4000))], end("end_turn", 4000))).await;
+        let small = Anthropic { max_stream_chars: 100_000, ..provider(&server) };
+        let outcome = small.chat("claude-opus-5-6", &request(Effort::Default)).await;
+        assert!(matches!(&outcome, Err(LlmError::InvalidResponse(why)) if why.contains("more data")), "{outcome:?}");
+        assert!(provider(&server).chat("claude-opus-5-6", &request(Effort::Default)).await.is_ok());
+
+        let oversized = text(&"x".repeat(MAX_EVENT_BYTES));
+        let outcome = chat_with(stream(&[oversized], end("end_turn", 1))).await;
+        assert!(matches!(outcome, Err(LlmError::InvalidResponse(_))), "one event may not be this large: {outcome:?}");
+    }
+
+    #[tokio::test]
+    async fn an_endless_model_list_is_cut_off() {
+        let server = MockServer::start().await;
+        let pages = std::sync::atomic::AtomicUsize::new(0);
+        let next_page = move |_: &wiremock::Request| {
+            let id = format!("m{}", pages.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+            let model = json!({ "id": id, "type": "model", "display_name": id, "created_at": "2026-01-01T00:00:00Z" });
+            let page = json!({ "data": [model], "has_more": true, "first_id": id, "last_id": id });
+            ResponseTemplate::new(200).set_body_json(page).set_delay(Duration::from_millis(300))
+        };
+        Mock::given(method("GET")).and(path("/v1/models")).respond_with(next_page).mount(&server).await;
+        let impatient = Anthropic { timeout: Duration::from_secs(1), ..provider(&server) };
+        let outcome = impatient.list_models().await;
+        assert!(matches!(outcome, Err(LlmError::Unavailable(_))), "{outcome:?}");
+        assert!(server.received_requests().await.unwrap().len() <= 5);
     }
 
     #[tokio::test]

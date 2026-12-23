@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
+use axum::http::Uri;
 use research::Backend;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -90,8 +91,7 @@ impl Config {
                 .collect::<Result<_, _>>()?,
         };
         let bind = text("BIND").unwrap_or_else(|| "127.0.0.1:8787".into());
-        let public_url =
-            text("PUBLIC_URL").unwrap_or_else(|| format!("http://{bind}")).trim_end_matches('/').to_owned();
+        let public_url = origin(&text("PUBLIC_URL").unwrap_or_else(|| format!("http://{bind}")))?;
         let days = |name: &str, default: i64| match parse(name, text(name), default)? {
             n if n >= 1 => Ok(n),
             _ => Err(format!("{name} must be at least 1 day")),
@@ -180,10 +180,8 @@ impl Config {
 
     /// Whether the site is only reachable from this machine, as when it is being tried out.
     pub fn is_local(&self) -> bool {
-        let host = self.public_url.split_once("://").map_or("", |(_, rest)| rest);
-        ["127.0.0.1", "localhost", "[::1]"]
-            .iter()
-            .any(|local| host.strip_prefix(local).is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/'])))
+        let uri = self.public_url.parse::<Uri>().ok();
+        matches!(uri.as_ref().and_then(Uri::host), Some("127.0.0.1" | "localhost" | "[::1]"))
     }
 
     /// Settings the legal pages need but that are not set. A public site does not start without them.
@@ -203,6 +201,20 @@ impl Config {
         .filter(|(_, set)| !set)
         .map(|(name, _)| name)
         .collect()
+    }
+}
+
+/// The site's address as browsers name it: a scheme and a host, with a port if there is one. Anything more is
+/// refused, as `http://localhost@elsewhere.example` would otherwise pass for a local address.
+fn origin(raw: &str) -> Result<String, String> {
+    let uri = raw.trim_end_matches('/').parse::<Uri>().ok().filter(|uri| uri.query().is_none());
+    let parts = uri.as_ref().and_then(|uri| Some((uri.scheme_str()?, uri.authority()?.as_str(), uri.path())));
+    match parts {
+        Some((scheme @ ("http" | "https"), host, "" | "/")) if !host.contains('@') => Ok(format!("{scheme}://{host}")),
+        _ => Err(format!(
+            "PUBLIC_URL ({raw}) must be the site's address alone, such as https://papers.example, \
+             without a path or a user name"
+        )),
     }
 }
 
@@ -240,7 +252,19 @@ mod tests {
             assert_eq!(load(&[("PUBLIC_URL", url)]).unwrap().is_local(), local, "{url}");
         }
         for url in ["http://papers.example", "http://localhost.example.com", "http://127.0.0.10"] {
-            assert!(load(&[("PUBLIC_URL", url)]).unwrap_err().contains("https://"), "{url}");
+            assert!(load(&[("PUBLIC_URL", url)]).unwrap_err().contains("must start with https://"), "{url}");
+        }
+        for url in [
+            "http://127.0.0.1:80@evil.example",
+            "http://localhost:x@evil.example",
+            "http://[::1]:1@evil.example",
+            "https://user@papers.example",
+            "https://papers.example/app",
+            "https://papers.example?x=1",
+            "ftp://papers.example",
+            "papers.example",
+        ] {
+            assert!(load(&[("PUBLIC_URL", url)]).unwrap_err().contains("address alone"), "{url}");
         }
         assert!(
             load(&[("BIND", "0.0.0.0:8787")]).unwrap_err().contains("PUBLIC_URL"),

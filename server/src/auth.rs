@@ -12,7 +12,7 @@ use axum::http::header::COOKIE;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue};
 use chrono::Utc;
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::config::Config;
 use crate::crypto::{random_token, token_hash};
@@ -29,33 +29,42 @@ const LOCKOUT: Duration = Duration::from_secs(15 * 60);
 
 /// Argon2 is slow and memory-hungry on purpose, so only a few run at once and the rest wait their turn.
 static HASHING: Semaphore = Semaphore::const_new(4);
+/// Those four and the requests waiting behind them. Further ones are turned away at once, so that a flood of
+/// sign-ins cannot queue up work without end.
+static HASHING_QUEUE: Semaphore = Semaphore::const_new(36);
+
+/// A turn at hashing, or "busy" when enough requests are already waiting for one.
+async fn hashing_turn() -> ApiResult<[SemaphorePermit<'static>; 2]> {
+    let busy = |_| AppError::Unavailable("The server is busy. Try again in a moment.".into());
+    let place = HASHING_QUEUE.try_acquire().map_err(busy)?;
+    Ok([place, HASHING.acquire().await.map_err(|e| AppError::Internal(e.into()))?])
+}
 
 pub async fn hash_password(password: String) -> ApiResult<String> {
-    let _turn = HASHING.acquire().await.map_err(|e| AppError::Internal(e.into()))?;
+    let _turn = hashing_turn().await?;
     tokio::task::spawn_blocking(move || Argon2::default().hash_password(password.as_bytes()).map(|h| h.to_string()))
         .await
         .map_err(|e| AppError::Internal(e.into()))?
         .map_err(|e| AppError::Internal(anyhow::anyhow!("password hashing failed: {e}")))
 }
 
-pub async fn verify_password(password: String, hash: String) -> bool {
-    let Ok(_turn) = HASHING.acquire().await else { return false };
-    tokio::task::spawn_blocking(move || {
+pub async fn verify_password(password: String, hash: String) -> ApiResult<bool> {
+    let _turn = hashing_turn().await?;
+    let verify = move || {
         PasswordHash::new(&hash)
             .is_ok_and(|parsed| Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
-    })
-    .await
-    .unwrap_or(false)
+    };
+    tokio::task::spawn_blocking(verify).await.map_err(|e| AppError::Internal(e.into()))
 }
 
 /// Checked when the email is unknown, so the reply takes as long as a wrong password does.
-pub async fn dummy_hash() -> String {
+pub async fn dummy_hash() -> ApiResult<String> {
     static HASH: OnceLock<String> = OnceLock::new();
     if let Some(hash) = HASH.get() {
-        return hash.clone();
+        return Ok(hash.clone());
     }
-    let hash = hash_password(random_token()).await.unwrap_or_default();
-    HASH.get_or_init(|| hash).clone()
+    let hash = hash_password(random_token()).await?;
+    Ok(HASH.get_or_init(|| hash).clone())
 }
 
 /// A trimmed, lower-cased address, if it has the shape of one.
@@ -190,10 +199,10 @@ mod tests {
     async fn passwords_verify_only_against_their_own_hash() {
         let hash = hash_password("correct horse battery".into()).await.unwrap();
         assert!(hash.starts_with("$argon2id$"));
-        assert!(verify_password("correct horse battery".into(), hash.clone()).await);
-        assert!(!verify_password("wrong".into(), hash).await);
-        assert!(!verify_password("anything".into(), "not a hash".into()).await);
-        assert!(!verify_password("anything".into(), dummy_hash().await).await);
+        assert!(verify_password("correct horse battery".into(), hash.clone()).await.unwrap());
+        assert!(!verify_password("wrong".into(), hash).await.unwrap());
+        assert!(!verify_password("anything".into(), "not a hash".into()).await.unwrap());
+        assert!(!verify_password("anything".into(), dummy_hash().await.unwrap()).await.unwrap());
     }
 
     #[test]

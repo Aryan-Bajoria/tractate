@@ -260,7 +260,7 @@ impl Store {
             if tex == head.tex && bib == head.bib {
                 return Ok(None);
             }
-            let seq = head.version.seq + 1;
+            let seq = room_after(head.version.seq)?;
             let spans = attribute(head, tex.clone(), commit.author).await?;
             let mut tx = self.db.begin().await?;
             match insert_version(&mut tx, paper_id, seq, commit, &tex, &bib, &spans, &now()).await {

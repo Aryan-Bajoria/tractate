@@ -68,12 +68,19 @@ async fn profile(app: &AppState, user_id: &str) -> ApiResult<Json<Profile>> {
     Ok(Json(Profile { user, must_accept }))
 }
 
-async fn password_matches(app: &AppState, user_id: &str, password: String) -> ApiResult<bool> {
+/// Checks a signed-in person's password. Guesses count against the same limit as sign-in attempts, so a
+/// borrowed session cannot be used to find the password.
+async fn password_matches(app: &AppState, me: &User, password: String) -> ApiResult<bool> {
+    app.limiter.attempt(&me.email)?;
     let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
-        .bind(user_id)
+        .bind(&me.id)
         .fetch_one(&app.store.db)
         .await?;
-    Ok(auth::verify_password(password, hash).await)
+    let matches = auth::verify_password(password, hash).await?;
+    if matches {
+        app.limiter.clear(&me.email);
+    }
+    Ok(matches)
 }
 
 pub async fn register(State(app): State<AppState>, Body(req): Body<RegisterRequest>) -> ApiResult<Response> {
@@ -92,6 +99,13 @@ pub async fn register(State(app): State<AppState>, Body(req): Body<RegisterReque
         )));
     }
 
+    let exists = || AppError::conflict("An account with this email already exists. Sign in instead.");
+    // Looked up before the slow hash, so that repeated sign-ups for a taken address cost the server little.
+    let taken: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM users WHERE email = ?").bind(&email).fetch_optional(&app.store.db).await?;
+    if taken.is_some() {
+        return Err(exists());
+    }
     let (id, at) = (new_id(), now());
     let created = sqlx::query(
         "INSERT INTO users (id, email, password_hash, marketing_opt_in, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -106,9 +120,7 @@ pub async fn register(State(app): State<AppState>, Body(req): Body<RegisterReque
     .await;
     match created {
         Ok(_) => {}
-        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
-            return Err(AppError::conflict("An account with this email already exists. Sign in instead."));
-        }
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => return Err(exists()),
         Err(e) => return Err(e.into()),
     }
     let privacy = app.legal.version("privacy");
@@ -137,9 +149,9 @@ pub async fn login(State(app): State<AppState>, Body(req): Body<Login>) -> ApiRe
         .await?;
     let (id, hash) = match found {
         Some((id, hash)) => (Some(id), hash),
-        None => (None, auth::dummy_hash().await),
+        None => (None, auth::dummy_hash().await?),
     };
-    let verified = auth::verify_password(req.password, hash).await;
+    let verified = auth::verify_password(req.password, hash).await?;
     match id.filter(|_| verified) {
         Some(id) => {
             app.limiter.clear(&email);
@@ -196,7 +208,7 @@ pub async fn update(State(app): State<AppState>, Session(me): Session, Body(req)
     match (req.current_password, req.new_password) {
         (Some(current), Some(new)) => {
             auth::check_password(&new)?;
-            if !password_matches(&app, &me.id, current).await? {
+            if !password_matches(&app, &me, current).await? {
                 return Err(AppError::Forbidden("The current password is incorrect.".into()));
             }
             sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
@@ -330,7 +342,7 @@ pub async fn delete(
     headers: HeaderMap,
     Body(req): Body<Delete>,
 ) -> ApiResult<Response> {
-    if !password_matches(&app, &me.id, req.password).await? {
+    if !password_matches(&app, &me, req.password).await? {
         return Err(AppError::Forbidden("The password is incorrect.".into()));
     }
     retention::delete_account(&app, &me.id).await?;

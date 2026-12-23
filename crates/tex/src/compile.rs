@@ -11,7 +11,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 
-use crate::sandbox::{CONSOLE, Sandbox};
+use crate::sandbox::{CONSOLE, Sandbox, read_output};
 
 const MAIN: &str = "main.tex";
 const BIB: &str = "references.bib";
@@ -28,7 +28,7 @@ const PDFLATEX: [&str; 8] = [
     MAIN,
 ];
 const BIBTEX: [&str; 2] = ["bibtex", "main"];
-const ENV: [(&str, &str); 8] = [
+const ENV: [(&str, &str); 9] = [
     // TeX may only read and write below its working directory.
     ("openin_any", "p"),
     ("openout_any", "p"),
@@ -39,12 +39,20 @@ const ENV: [(&str, &str); 8] = [
     ("max_print_line", "1000"),
     ("error_line", "254"),
     ("half_error_line", "238"),
+    // BibTeX's default of 500 characters cuts a long list of authors off in the middle of a command.
+    ("ent_str_size", "20000"),
 ];
 const MAX_ERRORS: usize = 20;
 const LOG_TAIL: usize = 6000;
 /// How long a source that had to be stopped is refused without running it again.
 const REMEMBER_STOPPED: Duration = Duration::from_secs(600);
 const MAX_REMEMBERED: usize = 256;
+/// A paper is a few hundred kilobytes; a PDF beyond this was built to fill the disk.
+const MAX_PDF_BYTES: u64 = 20 << 20;
+const MAX_LOG_BYTES: u64 = 8 << 20;
+/// Finished PDFs kept on disk; the least recently built are removed first.
+const MAX_CACHE_BYTES: u64 = 1 << 30;
+const PARTIAL: &str = "partial";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CompileError {
@@ -131,10 +139,13 @@ impl Compiler {
             Err(e) => failed(e),
         };
         out.ms = started.elapsed().as_millis() as u64;
-        if let (Some(path), Some(pdf)) = (&cached, &out.pdf)
-            && let Err(e) = store(path, pdf).await
-        {
-            tracing::warn!("could not cache PDF: {e}");
+        if let (Some(path), Some(pdf)) = (&cached, &out.pdf) {
+            let (path, pdf) = (path.clone(), pdf.clone());
+            match tokio::task::spawn_blocking(move || store(&path, &pdf, MAX_CACHE_BYTES)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!("could not cache PDF: {e}"),
+                Err(e) => tracing::warn!("could not cache PDF: {e}"),
+            }
         }
         out
     }
@@ -169,7 +180,7 @@ impl Compiler {
     }
 
     fn stopped_message(&self) -> String {
-        format!("Compilation was stopped: it ran for more than {} seconds or wrote too much.", self.timeout.as_secs())
+        format!("Compilation was stopped: it took more than {} seconds or wrote too much.", self.timeout.as_secs())
     }
 
     fn was_stopped(&self, key: &str) -> bool {
@@ -185,7 +196,7 @@ impl Compiler {
         stopped.insert(key, Instant::now());
     }
 
-    /// Runs the steps in a fresh directory. `Ok(None)` means a step had to be stopped.
+    /// Runs the steps in a fresh directory, all within one `timeout`. `Ok(None)` means a step had to be stopped.
     async fn run(&self, steps: &[&[&str]], tex: &str, bib: &str, want_pdf: bool) -> Result<Option<Output>, String> {
         let sandbox = self.sandbox?;
         let _slot = self.slots.acquire().await.map_err(|e| e.to_string())?;
@@ -194,9 +205,14 @@ impl Compiler {
         tokio::fs::write(dir.path().join(MAIN), tex).await.map_err(io)?;
         tokio::fs::write(dir.path().join(BIB), bib).await.map_err(io)?;
 
+        let deadline = Instant::now() + self.timeout;
         let mut failed = false;
         for argv in steps {
-            match sandbox.run(dir.path(), argv, &ENV, self.timeout).await? {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(None);
+            }
+            match sandbox.run(dir.path(), argv, &ENV, left).await? {
                 // BibTeX exits 1 for warnings; only pdfTeX decides success.
                 Some(0) => {}
                 Some(_) if argv[0] == BIBTEX[0] => {}
@@ -208,21 +224,29 @@ impl Compiler {
             }
         }
 
-        let read = |name: &'static str| {
-            let path = dir.path().join(name);
-            async move { tokio::fs::read(path).await.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default() }
+        let work = dir.path();
+        let read = |name: &'static str| async move {
+            let text = read_output(work, name, MAX_LOG_BYTES).await;
+            text.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
         };
-        let (log, blg, console) = (read("main.log").await, read("main.blg").await, read(CONSOLE).await);
-        let log = if log.is_empty() { console } else { log };
+        let (log, blg) = (read("main.log").await, read("main.blg").await);
+        let log = if log.is_empty() { read(CONSOLE).await } else { log };
         let mut errors = parse_errors(&log);
         // With nothing cited BibTeX always complains, and natbib copes with the empty list.
         if blg.contains("error message") && !crate::cite::cited_keys(tex).is_empty() {
             errors.push(CompileError::general(format!("BibTeX reported errors in {BIB}.")));
         }
-        let pdf = match tokio::fs::read(dir.path().join("main.pdf")).await {
-            Ok(pdf) if want_pdf && !failed && errors.is_empty() => Some(pdf),
-            _ => None,
-        };
+        let mut pdf = None;
+        if want_pdf && !failed && errors.is_empty() {
+            match read_output(work, "main.pdf", MAX_PDF_BYTES).await {
+                Ok(bytes) => pdf = Some(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
+                    let limit = MAX_PDF_BYTES >> 20;
+                    errors.push(CompileError::general(format!("The PDF is larger than {limit} MB and was discarded.")));
+                }
+                Err(_) => {}
+            }
+        }
         if want_pdf && pdf.is_none() && errors.is_empty() {
             errors.push(CompileError::general("Compilation failed. See the log for details."));
         }
@@ -239,13 +263,30 @@ fn content_key(tex: &str, bib: &str) -> String {
     hasher.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-async fn store(path: &Path, pdf: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        tokio::fs::create_dir_all(dir).await?;
+/// Writes a PDF into the cache, first removing the least recently built ones until it fits in `max_bytes`.
+fn store(path: &Path, pdf: &[u8], max_bytes: u64) -> std::io::Result<()> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let mut kept: Vec<_> = std::fs::read_dir(dir)?
+        .flatten()
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            Some((meta.modified().ok()?, meta.len(), entry.path()))
+        })
+        .collect();
+    kept.sort();
+    let mut total: u64 = kept.iter().map(|(_, bytes, _)| bytes).sum();
+    for (_, bytes, old) in kept {
+        if total + pdf.len() as u64 <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(old).is_ok() {
+            total -= bytes;
+        }
     }
-    let partial = path.with_extension("partial");
-    tokio::fs::write(&partial, pdf).await?;
-    tokio::fs::rename(&partial, path).await
+    let partial = path.with_extension(PARTIAL);
+    std::fs::write(&partial, pdf)?;
+    std::fs::rename(&partial, path)
 }
 
 fn tail(text: &str, max: usize) -> String {
@@ -347,6 +388,59 @@ mod tests {
         let again = c.compile(&paper(), BIBLIOGRAPHY).await;
         assert_eq!(again.pdf.as_deref(), Some(pdf.as_slice()));
         assert_eq!(again.ms, 0, "served from cache");
+    }
+
+    #[tokio::test]
+    async fn the_passes_of_one_build_share_one_time_limit() {
+        let Some(c) = compiler(2) else { return };
+        let nap: &[&str] = &["sleep", "0.9"];
+        let started = Instant::now();
+        assert!(c.run(&[nap, nap], "", "", false).await.unwrap().is_some());
+        assert!(c.run(&[nap, nap, nap, nap], "", "", false).await.unwrap().is_none(), "four passes need 3.6 seconds");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn an_oversized_pdf_is_discarded() {
+        let Some(c) = compiler(60) else { return };
+        let tex = r"\documentclass{article}\pdfcompresslevel=0 \pdfobjcompresslevel=0
+\begin{document}\def\a{0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+\edef\a{\a\a\a\a\a\a\a\a\a\a\a\a\a\a\a\a}\edef\a{\a\a\a\a\a\a\a\a\a\a\a\a\a\a\a\a}
+\edef\a{\a\a\a\a\a\a\a\a\a\a\a\a\a\a\a\a}\edef\a{\a\a\a\a}
+\newcount\n \loop\ifnum\n<24 \immediate\pdfobj stream {\a}\advance\n1 \repeat x\end{document}";
+        let out = c.compile(tex, "").await;
+        assert!(out.pdf.is_none());
+        assert!(out.errors.iter().any(|e| e.message.contains("larger than 20 MB")), "{:?}", out.errors);
+    }
+
+    #[test]
+    fn the_cache_drops_its_oldest_pdfs_to_stay_within_its_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(format!("{name}.pdf"));
+        let age = |name: &str, secs: u64| {
+            let at = std::time::SystemTime::now() - Duration::from_secs(secs);
+            std::fs::File::options().write(true).open(path(name)).unwrap().set_modified(at).unwrap();
+        };
+        for (name, secs) in [("old", 300), ("older", 600), ("oldest", 900)] {
+            store(&path(name), &[0; 40], 120).unwrap();
+            age(name, secs);
+        }
+        store(&path("new"), &[0; 70], 120).unwrap();
+        let mut left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["new.pdf", "old.pdf"]);
+    }
+
+    /// BibTeX's default limit of 500 characters would cut this name off inside a command.
+    #[tokio::test]
+    async fn a_very_long_author_name_still_builds() {
+        let Some(c) = compiler(60) else { return };
+        let name = "International Consortium for the Study of Things ".repeat(12);
+        let bib =
+            format!("@article{{doe2020deep,\n  author = {{{{{name}}}}},\n  title = {{T}},\n  year = {{2020}}\n}}\n");
+        let out = c.compile(&paper(), &bib).await;
+        assert_eq!(out.errors, [], "log: {}", out.log);
+        assert!(out.pdf.is_some());
     }
 
     #[tokio::test]

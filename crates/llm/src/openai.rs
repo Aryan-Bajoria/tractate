@@ -10,7 +10,9 @@ use reqwest::redirect::Policy;
 use reqwest::{Client, Method, StatusCode, Url};
 use serde_json::{Map, Value, json};
 
-use crate::{ChatRequest, ChatResponse, Effort, LlmError, Provider, ProviderConfig, Usage, error_text, guard};
+use crate::{
+    ChatRequest, ChatResponse, Effort, LlmError, MAX_REPLY_BYTES, Provider, ProviderConfig, Usage, error_text, guard,
+};
 
 const MAX_RETRIES: u32 = 3;
 const MAX_BACKOFF: Duration = Duration::from_secs(20);
@@ -30,8 +32,6 @@ pub(crate) struct OpenAi {
 }
 
 /// A failed attempt, with the wait the server asked for.
-const MAX_REPLY_BYTES: usize = 32 << 20;
-
 struct Failure {
     error: LlmError,
     retry_after: Option<Duration>,

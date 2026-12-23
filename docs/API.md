@@ -8,7 +8,7 @@ All routes are under `/api`. Bodies are JSON. Shapes are defined in `web/src/lib
 - **Errors**: any non-2xx response is `{"error": {"code": "...", "message": "..."}}`. `message` is safe to show to the person.
   Codes: `bad_request` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `conflict` 409, `stale` 409, `unprocessable` 422, `rate_limited` 429, `unavailable` 503, `internal` 500.
 - **CSRF**: a non-GET request that a browser marks as coming from another site (`Sec-Fetch-Site`), or whose `Origin` header names another host, is rejected with `403`. `POST /api/unsubscribe` is the one exception: mail clients send it from elsewhere, and its signed token is the authority.
-- **Limits**: an account may hold 500 papers, 2,000 versions of a paper and 2 MB of source per version, and may have three runs queued or running, one PDF build or conversion at a time, and twelve open event streams. Going over answers `429 rate_limited` or `422 unprocessable` with a message that says which limit.
+- **Limits**: an account may hold 500 papers, 2,000 versions of a paper and 2 MB of source per version, and may have three runs queued or running, one PDF build or conversion at a time, one provider test at a time, and twelve open event streams. Going over answers `429 rate_limited` or `422 unprocessable` with a message that says which limit. A PDF over 20 MB is discarded, and a paper whose parsed form exceeds 4 MB is not converted (`422`). When too many sign-ins and sign-ups are waiting for a password check, further ones answer `503 unavailable`.
 - **Ownership**: every resource belongs to one user. Another user's id answers `404`.
 - Timestamps are RFC 3339 UTC strings. Ids are opaque strings.
 
@@ -20,7 +20,7 @@ All routes are under `/api`. Bodies are JSON. Shapes are defined in `web/src/lib
 | GET | `/api/legal` | | `LegalDocSummary[]` |
 | GET | `/api/legal/{slug}` | | `LegalDoc` |
 | POST | `/api/auth/register` | `RegisterRequest` | `Profile` (sets cookie). `accept_terms` and `confirm_age` must be `true`. |
-| POST | `/api/auth/login` | `{email, password}` | `Profile` (sets cookie). `429 rate_limited` after eight attempts for one address within fifteen minutes. |
+| POST | `/api/auth/login` | `{email, password}` | `Profile` (sets cookie). `429 rate_limited` after eight attempts for one address within fifteen minutes; password checks in `PATCH /api/me` and `DELETE /api/me` count towards the same limit. |
 | POST | `/api/auth/logout` | | `204` |
 | POST | `/api/unsubscribe` | `{token}`, or `?token=` in the query with any body | `{email_hint}`. Turns marketing email off. No sign-in needed. The query form is what mail clients use for one-click unsubscribe; they post a form body, which is ignored. |
 | GET | `/health` | | `{"status":"ok"}` |

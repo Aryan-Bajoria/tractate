@@ -102,6 +102,29 @@ async fn sign_in_out_and_lockout() {
 }
 
 #[tokio::test]
+async fn a_signed_in_session_cannot_be_used_to_guess_the_password() {
+    let server = Server::start(&[("WORKER", "false")]).await;
+    let cookie = server.register("user@example.org").await;
+    let user = &server.as_user(&cookie);
+    let guess = |n: usize| async move {
+        let change = json!({ "current_password": format!("guess number {n}"), "new_password": "a new long password" });
+        match n % 2 {
+            0 => user.patch("/api/me", change).await.status,
+            _ => user.delete("/api/me", Some(json!({ "password": format!("guess number {n}") }))).await.status,
+        }
+    };
+    let replies = futures::future::join_all((0..20).map(guess)).await;
+    assert_eq!(replies.iter().filter(|status| **status == StatusCode::FORBIDDEN).count(), 8);
+    assert_eq!(replies.iter().filter(|status| **status == StatusCode::TOO_MANY_REQUESTS).count(), 12);
+    let even_the_right_one = user.delete("/api/me", Some(json!({ "password": PASSWORD }))).await;
+    assert_eq!(even_the_right_one.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(user.get("/api/me").await.status, StatusCode::OK, "the session itself keeps working");
+
+    let taken = server.send(Method::POST, "/api/auth/register", None, Some(registration("user@example.org"))).await;
+    assert_eq!((taken.status, taken.error_code().as_str()), (StatusCode::CONFLICT, "conflict"));
+}
+
+#[tokio::test]
 async fn changing_the_password_ends_other_sessions() {
     let server = Server::start(&[("WORKER", "false")]).await;
     let old = server.register("user@example.org").await;
