@@ -9,8 +9,26 @@ mixed freely in one paper.
 
 ## Run it
 
-You need Rust 1.94+, Node 22+, a TeX distribution with `pdflatex` and `bibtex`, and `pandoc` for the non-PDF export
-formats. PDF builds and conversions need Linux 5.13 or later, whose kernel can confine them (see [Security](#security)).
+It is developed and tested on Linux (Ubuntu 24.04). On macOS or Windows, use Docker: the server does not build on
+Windows, and outside Linux it cannot confine TeX, so PDF builds are switched off.
+
+With Docker (the image includes TeX Live and pandoc):
+
+```bash
+docker build -t tractate .
+```
+
+```bash
+docker run --rm -p 127.0.0.1:8787:8787 -v tractate-data:/var/lib/tractate/data -e PUBLIC_URL=http://127.0.0.1:8787 tractate
+```
+
+If the page says that the server cannot build PDFs, the container runtime does not offer the kernel's confinement
+(Landlock). The image was tested with Docker Engine on Linux; Docker Desktop's own kernel may differ. For a trial where
+you are the only account, add `-e ALLOW_UNCONFINED_BUILDS=true` to the command above.
+
+Without Docker you need Rust 1.94+, Node 22+, a TeX distribution with `pdflatex` and `bibtex`, and `pandoc` for the
+non-PDF export formats. PDF builds and conversions need Linux 5.13 or later, whose kernel can confine them (see
+[Security](#security)).
 
 ```bash
 cd web && npm ci && npm run build && cd ..
@@ -20,20 +38,11 @@ cd web && npm ci && npm run build && cd ..
 cargo run --release -p server
 ```
 
-Open http://127.0.0.1:8787, create an account, and add the **Offline demo** provider in Settings to try the whole flow
-without any API key. The demo writes placeholder text; add a real provider to get a real paper.
+Either way, open http://127.0.0.1:8787, create an account, and add the **Offline demo** provider in Settings to try
+the whole flow without any API key. The demo writes placeholder text; add a real provider to get a real paper.
 
-With Docker (the image includes TeX Live and pandoc):
-
-```bash
-docker build -t tractate .
-```
-
-```bash
-docker run -p 8787:8787 -v tractate-data:/var/lib/tractate/data --env-file .env tractate
-```
-
-Settings are environment variables, documented in [.env.example](.env.example).
+Settings are environment variables, documented in [.env.example](.env.example). With Docker, pass a file of them with
+`--env-file` and set `BIND=0.0.0.0:8787` in it, so that the server listens on the container's published port.
 
 ## How a paper is written
 

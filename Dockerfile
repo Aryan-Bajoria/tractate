@@ -15,9 +15,10 @@ COPY legal legal
 COPY --from=web /app/web/dist web/dist
 RUN cargo build --release --locked -p server
 
-FROM debian:bookworm-slim
+# Ubuntu 24.04 ships the TeX Live and pandoc versions the test suite runs against.
+FROM ubuntu:24.04
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates lmodern pandoc \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates lmodern pandoc \
        texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended \
        texlive-science texlive-bibtex-extra \
     && rm -rf /var/lib/apt/lists/* \
@@ -25,6 +26,8 @@ RUN apt-get update \
 COPY --from=server /app/target/release/tractate /usr/local/bin/tractate
 USER tractate
 WORKDIR /var/lib/tractate
+# Created here so that a new volume mounted on it belongs to this user, not to root.
+RUN mkdir data
 ENV DATA_DIR=/var/lib/tractate/data BIND=0.0.0.0:8787
 VOLUME /var/lib/tractate/data
 EXPOSE 8787

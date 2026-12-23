@@ -49,6 +49,7 @@ const READABLE: [&str; 22] = [
     "/opt/texlive",
     "/nix/store",
 ];
+#[cfg(target_os = "linux")]
 const DEVICES: [&str; 3] = ["/dev/null", "/dev/zero", "/dev/urandom"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
