@@ -1,50 +1,95 @@
 # Tractate
 
-Type in a thesis. Several AI models work it into a research paper together: they argue about the thesis, search the
-literature, outline, draft, review each other, revise, and compile a cited PDF. Every sentence shows which model wrote it,
-every change is a version you can compare or restore, and you can keep editing by hand or send any part back to the models.
+<p align="center">
+  <a href="docs/media/tractate-film.mp4"><img src="docs/media/preview.gif" width="100%" alt="Three AI models typing into the same LaTeX paper at once, each with its own named cursor and colour"></a>
+</p>
 
-It works with hosted models (Anthropic and any OpenAI-compatible API) and local ones (Ollama, LM Studio, llama.cpp, vLLM),
-mixed freely in one paper.
+**Type in a thesis. A team of AI models writes the paper.** They argue about the claim, search the literature, outline,
+draft, review each other and compile a cited PDF. Every sentence shows which model wrote it, and every change is a version
+you can compare or restore.
 
-## Run it
+[Watch the film](docs/media/tractate-film.mp4): 78 seconds, with sound.
 
-It is developed and tested on Linux (Ubuntu 24.04). On macOS or Windows, use Docker: the server does not build on
-Windows, and outside Linux it cannot confine TeX, so PDF builds are switched off.
+## Why I built it
 
-With Docker (the image includes TeX Live and pandoc):
+I wanted Overleaf with the authors swapped out. Instead of me writing the LaTeX, several models write it together in one
+document: big hosted models over their APIs and local models on my own machine, mixed freely. And I wanted it to read
+like a shared document, where you can see who wrote what and go back to any earlier version.
 
-```bash
-docker build -t tractate .
-```
+The part I underestimated at first was the thinking. Models that only take turns writing produce a patchwork, so a run
+starts with every model taking a position on the thesis and criticising the others, and nothing is drafted until they
+have settled on one line of argument.
 
-```bash
-docker run --rm -p 127.0.0.1:8787:8787 -v tractate-data:/var/lib/tractate/data -e PUBLIC_URL=http://127.0.0.1:8787 tractate
-```
+## What it does
 
-If the page says that the server cannot build PDFs, the container runtime does not offer the kernel's confinement
-(Landlock). The image was tested with Docker Engine on Linux; Docker Desktop's own kernel may differ. For a trial where
-you are the only account, add `-e ALLOW_UNCONFINED_BUILDS=true` to the command above.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/media/team.jpg" alt="The new-paper form beside a list of three models: two cloud models and one local model">
+      <p><b>You pick the team.</b> Hosted models with your own API keys and local models on your own machine, mixed in one paper.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/media/think.jpg" alt="Three cards, one per model, each holding that model's reading of the thesis, with replies between them">
+      <p><b>They think before they write.</b> Each model takes a position on the thesis, they criticise each other, and the lead settles one line of argument.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/media/research.jpg" alt="Six source cards, each with a citation key and a link to its record">
+      <p><b>Citations come from a search, not from memory.</b> OpenAlex, Crossref and arXiv are searched. A citation that is not in the paper's source list is removed.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/media/write.jpg" alt="The editor with three named cursors typing in three sections at once">
+      <p><b>They write side by side.</b> Sections are drafted in parallel, each by a different model, and each is reviewed by another.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/media/authors.jpg" alt="The paper with each passage coloured by its author, and each author's share">
+      <p><b>You see who wrote what.</b> Every word is attributed to a model, the template or you, the way a shared document shows its editors.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/media/history.jpg" alt="A version's changes, with added words underlined and removed words struck through">
+      <p><b>Every change is a version.</b> Compare any two, see what changed, and restore an old one.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/media/iterate.jpg" alt="One merged paragraph whose sentences are coloured by the model that wrote them">
+      <p><b>Redo any part.</b> Send a section back to one model, to a reviewer and a reviser, or to all of them with a judge that merges the result.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/media/export.jpg" alt="Two pages of the compiled paper beside a list of twelve export formats">
+      <p><b>Export it.</b> PDF, LaTeX, Word and nine more formats.</p>
+    </td>
+  </tr>
+</table>
 
-Without Docker you need Rust 1.94+, Node 22+, a TeX distribution with `pdflatex` and `bibtex`, and `pandoc` for the
-non-PDF export formats. PDF builds and conversions need Linux 5.13 or later, whose kernel can confine them (see
-[Security](#security)).
+These are stills from the film, which animates the app's own screens. The paper and the model names in them are samples.
+This is the interface itself:
 
-```bash
-cd web && npm ci && npm run build && cd ..
-```
+![The workspace: the LaTeX source on the left with each passage coloured by the model that wrote it, and the finished run's activity log on the right](docs/media/workspace.png)
 
-```bash
-cargo run --release -p server
-```
-
-Either way, open http://127.0.0.1:8787, create an account, and add the **Offline demo** provider in Settings to try
-the whole flow without any API key. The demo writes placeholder text; add a real provider to get a real paper.
-
-Settings are environment variables, documented in [.env.example](.env.example). With Docker, pass a file of them with
-`--env-file` and set `BIND=0.0.0.0:8787` in it, so that the server listens on the container's published port.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/media/thinking.png" alt="The Thinking tab, listing each model's position on the thesis with its strongest case and objections">
+      <p>The models' positions, critiques and reviews stay next to the paper.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/media/diff.png" alt="The History tab comparing two versions, with added words underlined and removed words struck through">
+      <p>Any version can be compared with the one before it, or with the current text.</p>
+    </td>
+  </tr>
+</table>
 
 ## How a paper is written
+
+```mermaid
+flowchart LR
+  thesis([Thesis]) --> deliberate[Deliberate] --> research[Research] --> outline[Outline] --> draft[Draft]
+  draft --> review[Review] --> integrate[Integrate] --> finalize[Finalize] --> paper([Cited PDF])
+```
 
 A run is a pipeline of phases. Each phase fans work out to the models in parallel and commits its result as a version.
 
@@ -74,7 +119,47 @@ Rules the pipeline enforces in code, not by asking the models nicely:
 The models' positions, critiques, reviews and reasoning summaries are shown in the interface next to the paper. They are
 deleted `LOG_RETENTION_DAYS` after the run; the paper and its version history stay.
 
-## Layout
+## Run it
+
+It is developed and tested on Linux (Ubuntu 24.04). On macOS or Windows, use Docker: the server does not build on
+Windows, and outside Linux it cannot confine TeX, so PDF builds are switched off.
+
+With Docker (the image includes TeX Live and pandoc):
+
+```bash
+docker build -t tractate .
+```
+
+```bash
+docker run --rm -p 127.0.0.1:8787:8787 -v tractate-data:/var/lib/tractate/data -e PUBLIC_URL=http://127.0.0.1:8787 tractate
+```
+
+If the page says that the server cannot build PDFs, the container runtime does not offer the kernel's confinement
+(Landlock). The image was tested with Docker Engine on Linux; Docker Desktop's own kernel may differ. For a trial where
+you are the only account, add `-e ALLOW_UNCONFINED_BUILDS=true` to the command above.
+
+Without Docker you need Rust 1.94+, Node 22+, a TeX distribution with `pdflatex` and `bibtex`, and `pandoc` for the
+non-PDF export formats. PDF builds and conversions need Linux 5.13 or later, whose kernel can confine them (see the
+[security design](docs/security-design.md)).
+
+```bash
+cd web && npm ci && npm run build && cd ..
+```
+
+```bash
+cargo run --release -p server
+```
+
+Either way, open http://127.0.0.1:8787, create an account, and add the **Offline demo** provider in Settings to try
+the whole flow without any API key. The demo writes placeholder text; add a real provider to get a real paper.
+
+Settings are environment variables, documented in [.env.example](.env.example). With Docker, pass a file of them with
+`--env-file` and set `BIND=0.0.0.0:8787` in it, so that the server listens on the container's published port.
+
+## What is inside
+
+The server is Rust (axum, SQLite through sqlx) and the interface is React with TypeScript and CodeMirror. TeX Live builds
+the PDFs and pandoc converts to the other formats, both confined by the Linux kernel.
 
 | Path | What it is |
 | --- | --- |
@@ -109,96 +194,31 @@ indexes. To ask each real index one question from your own machine:
 cargo test -p research --test live -- --ignored
 ```
 
-## Scaling
+## Security and hosting
 
-One process serves the web app and runs the worker. To scale out, run `tractate serve` with `WORKER=false` and any number
-of `tractate worker` processes against the same `DATA_DIR`; the queue hands each run to exactly one worker. The limits are
-`MAX_PARALLEL_RUNS` per worker, `MAX_PARALLEL_AGENTS` per run, and a per-provider limit you set next to each API key.
-Storage is SQLite, which suits one machine. Past that, the storage layer (`server/src/store.rs`) is the part to move to a
-networked database.
+A paper's LaTeX is untrusted input, so `pdflatex`, `bibtex` and `pandoc` run without a shell, with limits on time,
+memory and output, and confined by Landlock to their own temporary folder. Passwords are hashed with Argon2id and
+provider API keys are encrypted at rest. The details, and the known limits, are in
+[docs/security-design.md](docs/security-design.md).
 
-## Security
+Running it for yourself needs nothing more than the steps above. Putting it in front of other people is a different
+job: [docs/hosting.md](docs/hosting.md) covers scaling, the operator commands, and a list of what the software does and
+what is left to whoever runs it (operator identity, consent, retention, AI labelling, licences, accessibility).
 
-- Passwords are hashed with Argon2id. Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when `PUBLIC_URL` is
-  `https://`; only a hash of the session token is stored.
-- Provider API keys are encrypted at rest (AES-256-GCM) with a key from `SECRET_KEY` or `DATA_DIR/secret.key`. They are
-  never returned by the API or included in data exports.
-- A paper's LaTeX is untrusted input. `pdflatex`, `bibtex` and `pandoc` are started directly, so no shell or build
-  driver sees a file name from a paper, with shell escape off, an empty environment, and limits on time, memory and
-  output. The Linux kernel (Landlock) confines them to their own temporary folder plus the read-only system
-  directories that hold programs, fonts and TeX packages. Keep nothing private in `/usr/share`, `/usr/lib`,
-  `/usr/local/share` or `/opt/texlive`. From Linux 6.7 the kernel also cuts them off from the network; on older
-  kernels the server says at start that it cannot, and builds still run. Where the kernel cannot confine files at all
-  (before Linux 5.13, on other systems, or in a container runtime that blocks Landlock), PDF builds and conversions
-  are switched off and the interface says so. `ALLOW_UNCONFINED_BUILDS=true` runs them anyway; then a paper can read
-  any file the server can, so use it only where every account is trusted.
-- One build has `LATEX_TIMEOUT_SECS` for all of its passes together. A PDF over 20 MB is discarded, a paper whose
-  parsed form exceeds 4 MB is not converted, and the PDF cache is kept under 1 GB by dropping its oldest files.
-- A reply from a model provider is cut off beyond 8 MB (64 MB of stream events for Anthropic-kind providers), and a
-  model list after 5,000 entries, because a provider's address is chosen by the account that adds it.
-- Each account is limited to 500 papers, 2,000 versions of a paper, 2 MB of source per version, three runs queued or
-  running, one PDF build and one provider test at a time, and twelve open event streams. Queued runs are handed out in
-  turn, so one person's backlog does not delay everyone else's.
-- Provider addresses on private networks are refused unless `ALLOW_PRIVATE_PROVIDER_HOSTS=true`.
-- The page loads nothing from other sites. A Content-Security-Policy that allows scripts only from the site itself is
-  set on every response.
-- A backup that holds both the database and `secret.key` can decrypt the stored API keys. Keep the key apart from the
-  database backups, or pass it as `SECRET_KEY`.
+## Status
 
-A reverse proxy is required, not optional. The server refuses to start with a `PUBLIC_URL` that is neither a loopback
-address nor `https://`, and it sets no connection limits or timeouts for slow clients itself. Run it behind a proxy
-(Caddy, nginx) that terminates TLS, limits connections and request rates per address, and times out idle connections.
+This is a personal project. I do not run a public instance, there is no company behind it, and nothing is for sale. The
+policies in `legal/` are templates for whoever hosts an instance; they are not legal advice. The whole pipeline is tested
+end to end against stand-in model servers and recorded index responses, and no test calls a real model provider.
 
-Known limits of the built-in protections:
+## How it was made
 
-- Eight wrong passwords lock sign-in for that email address for fifteen minutes, whether they are tried at sign-in or
-  in a signed-in session. Someone who knows an address can keep its owner locked out. Rate limiting by network
-  address is left to the proxy, because the server stores no addresses.
-- Sign-up is open and not throttled by the server, and each sign-in or sign-up costs it a slow password hash. Four
-  hashes run at once and 32 more may wait; beyond that the server answers "busy" until the queue drains. Limit request
-  rates for `/api/auth/` at the proxy, or set `SIGNUP_ENABLED=false` and create accounts yourself.
-- Many accounts building slow documents at once make everyone's builds wait: each account gets one build at a time,
-  but there is no fair queue between accounts.
-- Sign-up says when an email address already has an account. There is no email verification, no password reset by
-  email (`tractate set-password` does it), and no second factor.
-- A paper's LaTeX can learn whether a file exists at a path on the server, though not read it: the kernel's
-  confinement covers opening files, not asking about them.
-- Storage is limited by the counts above, not by bytes, apart from the PDF cache. Watch the disk that holds `DATA_DIR`.
+I built Tractate with Claude Code. I set the requirements and steered the design; Claude wrote the code, the tests, the
+documentation and the film, and the commits carry that co-authorship. In the film, the voice, music and sound effects
+are computer-generated.
 
-## Before you open it to the public
+## Licence
 
-The software does its part of the list below. The items marked **you** are decisions and paperwork only the operator
-can do. The documents in `legal/` are templates written to match what the code does; they are not legal advice. Have a
-lawyer review them for your jurisdiction before launch.
-
-| Topic | What the software does | What you must do |
-| --- | --- | --- |
-| Operator identity | Shows your name, address and contact emails in the policies, the footer and emails. With a public `PUBLIC_URL` it refuses to start while any of them, `SUBPROCESSORS` or `BACKUP_RETENTION_DAYS` is unset; on a loopback address it only warns. | Set `OPERATOR_NAME`, `OPERATOR_ADDRESS`, `CONTACT_EMAIL`, `PRIVACY_EMAIL`, `COPYRIGHT_AGENT`, `GOVERNING_LAW`. |
-| Terms and privacy | Sign-up requires ticking a box that links both documents. The acceptance, document version and time are recorded. When a document's `version` changes, each person is asked to accept the new one the next time they use the service, and that is recorded too. | Review the templates. When you change one, change its `version`. The software sends no advance notice of a change; give it yourself where the law requires it. |
-| Age | Sign-up requires confirming the minimum age (16 by default; the server refuses a setting below 13). The service is not directed at children and collects no data from them knowingly. There is no parental-consent flow, so younger people may not register. | Do not lower `MINIMUM_AGE` below what your law allows. Delete an account you learn belongs to a child (`tractate delete-account`). |
-| Marketing email | A separate, unticked opt-in. Every announcement carries an unsubscribe link, the one-click header mail clients use, and your postal address. `tractate broadcast` sends only to people who opted in. Nothing else is ever emailed. | Addresses are not verified at sign-up. Confirm that each opted-in address belongs to its owner before your first announcement; the software has no confirmation step. |
-| Cookies and tracking | One strictly necessary session cookie. No analytics, trackers or third-party requests. An optional analytics script, which must be hosted on the site itself, loads only after consent. | If you set `ANALYTICS_SCRIPT_URL`, describe what it stores in `legal/cookies.md`, and add its provider to `SUBPROCESSORS` if another company processes the data. |
-| Data minimisation | Stores an email address, a password hash and the content people create. No IP addresses, user agents or device data are stored. | Keep your reverse proxy's access logs short, and say how long you keep them in the privacy policy. |
-| Retention | Deletes expired sessions, run logs and model notes after `LOG_RETENTION_DAYS`, cached PDFs after `PDF_CACHE_DAYS`, and accounts with no sign-in for `INACTIVE_ACCOUNT_DAYS` (without a reminder; the terms say so). The policy pages state the configured numbers. | Set `BACKUP_RETENTION_DAYS` to what your backups really do, or `0` if you keep none. |
-| Access and deletion | Settings has a data export (JSON, without the password, session tokens and API keys) and immediate account deletion, which also deletes cached PDFs. Deleted rows are overwritten in the database file. | Answer requests that arrive by email within your legal deadline, using `tractate delete-account`, `delete-paper` and `set-email`. |
-| Sub-processors and DPAs | Publishes the sub-processor list from `SUBPROCESSORS`. Each person chooses which model provider receives their text; the scholarly indexes receive search queries only. | List your hosting, backup and email providers in `SUBPROCESSORS`. Sign data processing agreements with them. Offer the DPA template to business customers if you act as their processor. |
-| AI labelling | A paper gets an AI-generation statement naming the models as soon as a run puts model text into it. PDFs carry "AI-generated text" in their metadata, and so do the other exports of any version with model-attributed text. The interface colours text by author. People can edit the statement; the acceptable-use policy forbids removing it where disclosure is required. | Do not remove the statement from papers you publish as the operator. |
-| Copyright complaints | Publishes a complaints procedure and your copyright contact. `tractate delete-paper` removes a paper. | In the United States, safe harbour requires registering a designated agent with the Copyright Office and keeping the registration current. Do that if it applies to you. |
-| Billing | There is none: no prices, subscriptions, renewals or fees, and the refund page says so. | If you add paid plans, you must add clear pricing, renewal disclosure, easy cancellation and a refund policy first. |
-| Claims | The interface and documents make no uptime, certification or performance promises, and show no testimonials or customer logos. | Do not add claims you cannot prove (for example SOC 2). State an uptime commitment only if you can measure and meet it. |
-| Open-source licenses | `/legal/licenses` lists every bundled component; full texts are at `/third-party-licenses.txt`. All are permissive. | Run `node tools/third-party.mjs` after changing dependencies. If you distribute the Docker image, you also distribute TeX Live and pandoc and must meet their licenses (GPL, LPPL). |
-| Accessibility | Keyboard operable, visible focus, labelled controls, text alternatives, and colour contrast checked by tests. | Test with the assistive technology your users rely on. |
-| Name | "Tractate" was chosen after a search of existing products. Trademark registers were not searched. | Run a trademark clearance search before you market under this name, or set `APP_NAME`. |
-
-## Operator commands
-
-| Command | Use |
-| --- | --- |
-| `tractate serve` | The web server and worker |
-| `tractate worker` | A worker only |
-| `tractate purge` | Apply the retention limits now (the server also does this every six hours) |
-| `tractate set-password <email>` | Reset a lost password, read from standard input. There is no reset-by-email. |
-| `tractate set-email <email> <new-email>` | Correct an account's email address |
-| `tractate delete-account <email>` | Delete an account and everything in it, for a verified deletion request or a closed account |
-| `tractate delete-paper <id>` | Delete one paper and its history, for example after a copyright complaint |
-| `tractate broadcast <subject> <file>` | Email an announcement to people who opted in |
+There is no open-source licence yet, so the default applies: you are welcome to read the code, but not to reuse it.
+The components Tractate bundles keep their own licences, which are all permissive and are listed in
+[legal/licenses.md](legal/licenses.md).
