@@ -1,11 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { analyticsScript, needsChoice, readChoice, storeChoice } from "./consent";
+import { describe, expect, it } from "vitest";
 import { diffTotals, foldDiff } from "./diffView";
 import { excerpt, joinList } from "./format";
-import { changedDocuments } from "./labels";
 import { parseBlocks, parseInline } from "./markdown";
 import { isLocal, providerPlace } from "./providers";
-import type { AppConfig, DiffSegment, Provider } from "./types";
+import type { DiffSegment, Provider } from "./types";
 
 describe("foldDiff", () => {
   const long = Array.from({ length: 400 }, (_, i) => `word${i}`).join(" ");
@@ -59,44 +57,6 @@ describe("markdown subset", () => {
   });
 });
 
-describe("cookie choice", () => {
-  const config = (analytics: boolean) => ({ analytics: analytics ? { script_url: "/a.js" } : null }) as AppConfig;
-  beforeEach(() => localStorage.clear());
-
-  it("asks on a first visit and remembers the answer with a timestamp", () => {
-    expect(readChoice()).toBeNull();
-    expect(needsChoice(config(false), readChoice())).toBe(true);
-    const stored = storeChoice("acknowledged");
-    expect(readChoice()).toEqual(stored);
-    expect(Number.isNaN(Date.parse(stored.at))).toBe(false);
-    expect(needsChoice(config(false), readChoice())).toBe(false);
-  });
-
-  it("asks again when analytics is configured after a plain acknowledgement", () => {
-    storeChoice("acknowledged");
-    expect(needsChoice(config(true), readChoice())).toBe(true);
-    storeChoice("essential");
-    expect(needsChoice(config(true), readChoice())).toBe(false);
-  });
-
-  it("ignores an analytics script on another origin, so no third-party request is ever made", () => {
-    const elsewhere = { analytics: { script_url: "https://stats.example.net/a.js" } } as AppConfig;
-    expect(analyticsScript(elsewhere)).toBeNull();
-    expect(analyticsScript({ analytics: { script_url: "//stats.example.net/a.js" } } as AppConfig)).toBeNull();
-    expect(analyticsScript(config(true))).toBe("/a.js");
-    expect(analyticsScript(config(false))).toBeNull();
-    storeChoice("acknowledged");
-    expect(needsChoice(elsewhere, readChoice())).toBe(false);
-  });
-
-  it("ignores a corrupted stored value", () => {
-    localStorage.setItem("cookie-choice", "{not json");
-    expect(readChoice()).toBeNull();
-    localStorage.setItem("cookie-choice", JSON.stringify({ choice: "everything", at: "x" }));
-    expect(readChoice()).toBeNull();
-  });
-});
-
 describe("small helpers", () => {
   it("shortens text at a word boundary", () => {
     expect(excerpt("short", 20)).toBe("short");
@@ -109,12 +69,6 @@ describe("small helpers", () => {
     expect(joinList(["OpenAlex"])).toBe("OpenAlex");
     expect(joinList(["OpenAlex", "Crossref"])).toBe("OpenAlex and Crossref");
     expect(joinList(["OpenAlex", "Crossref", "arXiv"])).toBe("OpenAlex, Crossref and arXiv");
-  });
-
-  it("names the changed legal documents in a fixed order, with the page each one is on", () => {
-    expect(changedDocuments([])).toEqual([]);
-    expect(changedDocuments(["privacy"])).toEqual([{ slug: "privacy", title: "Privacy Policy" }]);
-    expect(changedDocuments(["privacy", "terms"]).map((d) => d.title)).toEqual(["Terms of Service", "Privacy Policy"]);
   });
 
   it("recognises local providers from the base URL", () => {

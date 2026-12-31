@@ -1,12 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { audit } from "./audit";
 import {
-  DEMO_LEAD, EMAIL, PASSWORD, THESIS, addDemoModel, editor, openTab, register, setSpeed, skipCookieNotice, startPaper, waitForRunToFinish,
+  DEMO_LEAD, EMAIL, PASSWORD, THESIS, addDemoModel, editor, openTab, register, setSpeed, startPaper, waitForRunToFinish,
 } from "./helpers";
 
 test("a thesis becomes an attributed paper with a history, and can be iterated", async ({ page }) => {
   await setSpeed(page, 10);
-  await skipCookieNotice(page);
   await register(page);
   await addDemoModel(page);
   await startPaper(page);
@@ -125,20 +124,10 @@ test("the main flow works with the keyboard alone", async ({ page }) => {
   await key.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();
 
-  // The cookie notice does not trap or block: it is dismissed from the keyboard.
-  await tabTo(page, page.getByRole("region", { name: "Cookies" }).getByRole("button", { name: "OK" }), true);
-  await key.press("Enter");
-  await expect(page.getByRole("region", { name: "Cookies" })).toHaveCount(0);
-
   await tabTo(page, page.getByLabel("Email", { exact: true }));
   await key.type(EMAIL);
   await tabTo(page, page.getByLabel("Password"));
   await key.type(PASSWORD);
-  await tabTo(page, page.getByLabel(/I agree to the Terms of Service/));
-  await key.press("Space");
-  await tabTo(page, page.getByLabel(/or older/));
-  await key.press("Space");
-  await expect(page.getByLabel("Email me product updates")).not.toBeChecked();
   await tabTo(page, page.getByRole("button", { name: "Create account" }));
   await key.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Papers" })).toBeVisible();

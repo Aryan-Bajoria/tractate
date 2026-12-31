@@ -13,7 +13,6 @@ use crate::auth::LoginLimiter;
 use crate::config::Config;
 use crate::crypto::Crypto;
 use crate::error::{ApiResult, AppError};
-use crate::legal::Legal;
 use crate::models::ProviderKind;
 use crate::store::Store;
 use crate::swarm::Hub;
@@ -98,7 +97,6 @@ pub struct App {
     /// Turns at asking a provider for its models. Its address is the person's to choose, and it may answer slowly.
     pub provider_tests: Turns,
     pub streams: Streams,
-    pub legal: Legal,
     pub limiter: LoginLimiter,
     pub researcher: Researcher,
     pub hub: Hub,
@@ -155,7 +153,6 @@ impl App {
             turns: Turns::default(),
             provider_tests: Turns::default(),
             streams: Streams::default(),
-            legal: Legal::load(&cfg)?,
             limiter: LoginLimiter::default(),
             researcher: Researcher::new(cfg.research.clone()),
             hub: Hub::default(),

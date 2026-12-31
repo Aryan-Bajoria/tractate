@@ -1,9 +1,8 @@
 ---
 title: "Open-source licenses"
-version: "2026-12-23"
 ---
 
-This service is built with open-source software. Each component below is used under the license shown, and remains
+This software is built with open-source software. Each component below is used under the license shown, and remains
 the property of its authors. The full license texts and copyright notices are in
 [third-party-licenses.txt](/third-party-licenses.txt).
 
@@ -29,7 +28,7 @@ The interface fonts are served from this site, not from a font service.
 
 PDFs are set in Latin Modern (GUST Font License), which is part of TeX Live.
 
-## Server components (327)
+## Server components (321)
 
 | Component | Version | License |
 | --- | --- | --- |
@@ -92,8 +91,6 @@ PDFs are set in Latin Modern (GUST Font License), which is part of TeX Live.
 | [dotenvy](https://github.com/allan2/dotenvy) | 0.15.7 | MIT |
 | [dunce](https://gitlab.com/kornelski/dunce) | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | [either](https://github.com/rayon-rs/either) | 1.19.0 | MIT OR Apache-2.0 |
-| [email_address](https://github.com/johnstonskj/rust-email_address.git) | 0.2.10 | MIT OR Apache-2.0 |
-| [email-encoding](https://github.com/lettre/email-encoding) | 0.4.4 | MIT OR Apache-2.0 |
 | [enumflags2](https://github.com/meithecatte/enumflags2) | 0.7.12 | MIT OR Apache-2.0 |
 | [enumflags2_derive](https://github.com/meithecatte/enumflags2) | 0.7.12 | MIT OR Apache-2.0 |
 | [equivalent](https://github.com/indexmap-rs/equivalent) | 1.0.3 | Apache-2.0 OR MIT |
@@ -121,7 +118,6 @@ PDFs are set in Latin Modern (GUST Font License), which is part of TeX Live.
 | [getrandom](https://github.com/rust-random/getrandom) | 0.2.17 | MIT OR Apache-2.0 |
 | [getrandom](https://github.com/rust-random/getrandom) | 0.4.4 | MIT OR Apache-2.0 |
 | [ghash](https://github.com/RustCrypto/universal-hashes) | 0.6.0 | Apache-2.0 OR MIT |
-| [globset](https://github.com/BurntSushi/ripgrep/tree/master/crates/globset) | 0.4.22 | Unlicense OR MIT |
 | [gloo-timers](https://github.com/rustwasm/gloo/tree/master/crates/timers) | 0.3.0 | MIT OR Apache-2.0 |
 | [h2](https://github.com/hyperium/h2) | 0.4.21 | MIT |
 | [hashbrown](https://github.com/rust-lang/hashbrown) | 0.16.1 | MIT OR Apache-2.0 |
@@ -163,7 +159,6 @@ PDFs are set in Latin Modern (GUST Font License), which is part of TeX Live.
 | [js-sys](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys) | 0.3.107 | MIT OR Apache-2.0 |
 | [landlock](https://github.com/landlock-lsm/rust-landlock) | 0.4.8 | MIT OR Apache-2.0 |
 | [lazy_static](https://github.com/rust-lang-nursery/lazy-static.rs) | 1.5.1 | MIT OR Apache-2.0 |
-| [lettre](https://github.com/lettre/lettre) | 0.11.26 | MIT |
 | [libc](https://github.com/rust-lang/libc) | 0.2.192 | MIT OR Apache-2.0 |
 | [libredox](https://gitlab.redox-os.org/redox-os/libredox.git) | 0.1.25 | MIT |
 | [libsqlite3-sys](https://github.com/rusqlite/rusqlite) | 0.40.0 | MIT |
@@ -181,7 +176,6 @@ PDFs are set in Latin Modern (GUST Font License), which is part of TeX Live.
 | [miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | [mio](https://github.com/tokio-rs/mio) | 1.2.6 | MIT |
 | [nix](https://github.com/nix-rust/nix) | 0.32.0 | MIT |
-| [nom](https://github.com/rust-bakery/nom) | 8.0.0 | MIT |
 | [nu-ansi-term](https://github.com/nushell/nu-ansi-term) | 0.50.3 | MIT |
 | [num-traits](https://github.com/rust-num/num-traits) | 0.2.19 | MIT OR Apache-2.0 |
 | [objc2-core-foundation](https://github.com/madsmtm/objc2) | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
@@ -205,7 +199,6 @@ PDFs are set in Latin Modern (GUST Font License), which is part of TeX Live.
 | [quinn-proto](https://github.com/quinn-rs/quinn) | 0.11.19 | MIT OR Apache-2.0 |
 | [quinn-udp](https://github.com/quinn-rs/quinn) | 0.5.16 | MIT OR Apache-2.0 |
 | [quote](https://github.com/dtolnay/quote) | 1.0.47 | MIT OR Apache-2.0 |
-| [quoted_printable](https://github.com/staktrace/quoted-printable) | 0.5.2 | 0BSD |
 | [r-efi](https://github.com/r-efi/r-efi) | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | [rand](https://github.com/rust-random/rand) | 0.10.5 | MIT OR Apache-2.0 |
 | [rand_core](https://github.com/rust-random/rand_core) | 0.10.1 | MIT OR Apache-2.0 |

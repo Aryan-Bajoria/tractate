@@ -3,21 +3,19 @@
 use std::process::ExitCode;
 
 use tractate::config::Config;
-use tractate::email::{self, Announcement};
 use tractate::state::{App, AppState};
 use tractate::{api, auth, retention, swarm};
 
 const USAGE: &str = "usage: tractate [serve | worker | purge | set-password <email> | set-email <email> <new-email>
-                 | delete-account <email> | delete-paper <id> | broadcast <subject> <text-file>]
+                 | delete-account <email> | delete-paper <id>]
 
   serve           run the web server (and the run worker, unless WORKER=0)
   worker          run only the worker that executes queued runs
   purge           delete everything that has outlived its retention limit, then exit
   set-password    set an account's password, read from standard input, and sign it out everywhere
   set-email       correct an account's email address
-  delete-account  delete an account and everything in it, for a deletion request or a closed account
-  delete-paper    delete one paper and its history, for example after a copyright complaint
-  broadcast       email an announcement to everyone who opted in to product news
+  delete-account  delete an account and everything in it
+  delete-paper    delete one paper and its history
 
 Settings are read from environment variables; see .env.example.";
 
@@ -39,7 +37,6 @@ async fn main() -> ExitCode {
         ["set-email", email, new_email] => set_email(email, new_email).await,
         ["delete-account", email] => delete_account(email).await,
         ["delete-paper", id] => delete_paper(id).await,
-        ["broadcast", subject, file] => broadcast(subject, file).await,
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -56,18 +53,6 @@ async fn main() -> ExitCode {
 
 async fn serve(web: bool) -> anyhow::Result<()> {
     let cfg = Config::from_env().map_err(anyhow::Error::msg)?;
-    let missing = cfg.missing_operator_details().join(", ");
-    // People accept the legal pages at sign-up, so a public site may not serve them with blanks.
-    anyhow::ensure!(
-        missing.is_empty() || cfg.is_local(),
-        "{} is public, so the legal pages need these settings before it can start: {missing}",
-        cfg.public_url
-    );
-    if !missing.is_empty() {
-        tracing::warn!(
-            "not set: {missing}. The legal pages say so, and a public PUBLIC_URL will not start without them."
-        );
-    }
     let app = App::start(cfg).await?;
     match (app.compiler.problem(), app.sandbox) {
         (Some(problem), _) => tracing::warn!("PDFs cannot be built. {problem}"),
@@ -162,13 +147,6 @@ async fn delete_paper(id: &str) -> anyhow::Result<()> {
     let title = found.ok_or_else(|| anyhow::anyhow!("no paper has the id {id}"))?;
     retention::delete_paper(&app, id).await.map_err(|e| anyhow::anyhow!("{e}"))?;
     println!("deleted the paper \"{title}\" and its history");
-    Ok(())
-}
-
-async fn broadcast(subject: &str, file: &str) -> anyhow::Result<()> {
-    let announcement = Announcement { subject: subject.to_owned(), body: std::fs::read_to_string(file)? };
-    let (sent, failed) = email::broadcast(&start().await?, &announcement).await?;
-    println!("sent {sent}, failed {failed}");
     Ok(())
 }
 

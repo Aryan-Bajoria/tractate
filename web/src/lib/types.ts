@@ -12,56 +12,33 @@ export type ExportFormat =
   | "pdf" | "tex" | "bib" | "zip" | "json"
   | "docx" | "odt" | "html" | "md" | "txt" | "epub" | "rtf";
 
-export interface Operator {
-  name: string | null;
-  address: string | null;
-  contact_email: string | null;
-  privacy_email: string | null;
-}
-
 export interface AppConfig {
   brand: string;
   version: string;
   signup_enabled: boolean;
-  /** Minimum age a person must confirm to register. */
-  minimum_age: number;
   /** Whether the built-in offline demo provider may be added. */
   demo_provider: boolean;
   /** null means this server cannot render PDFs. */
   latex_engine: string | null;
   export_formats: ExportFormat[];
-  legal: { terms_version: string; privacy_version: string };
-  /** Optional analytics the operator configured. Load only after consent. */
-  analytics: { script_url: string } | null;
-  operator: Operator;
   research_backends: string[];
 }
-
-export type AcceptedDocument = "terms" | "privacy";
 
 export interface User {
   id: Id;
   email: string;
   created_at: Timestamp;
-  marketing_opt_in: boolean;
-  /** Documents that changed since this person last agreed to them. Empty in the normal case. */
-  must_accept: AcceptedDocument[];
 }
 
 export interface RegisterRequest {
   email: string;
   password: string;
-  accept_terms: boolean;
-  confirm_age: boolean;
-  marketing_opt_in: boolean;
 }
 
-export interface LegalDocSummary {
-  slug: string;
+/** The pages about the software itself. */
+export type NoticeName = "about" | "licenses";
+export interface Notice {
   title: string;
-  version: string;
-}
-export interface LegalDoc extends LegalDocSummary {
   html: string;
 }
 

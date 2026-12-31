@@ -220,7 +220,7 @@
     width: min(44rem, calc(100vw - 1.5rem));
   }
 
-  /* Long-form text: legal pages and the models' notes. */
+  /* Long-form text: the About page and the models' notes. */
   .prose {
     max-width: 68ch;
     font-size: 1rem;

@@ -1,4 +1,4 @@
-import type { AppConfig, LegalDoc, ProviderPreset, Source } from "../lib/types";
+import type { AppConfig, NoticeName, ProviderPreset, Source } from "../lib/types";
 
 /** Searched for in production builds to prove the mock is not shipped. */
 export const MOCK_MARKER = "mock-fixture-marker-3f9c1e";
@@ -10,20 +10,9 @@ export function mockConfig(): AppConfig {
     brand: "Working Title",
     version: "0.0.0-mock",
     signup_enabled: !flag("nosignup"),
-    minimum_age: 16,
     demo_provider: true,
     latex_engine: flag("noengine") ? null : "tectonic",
     export_formats: ["pdf", "tex", "bib", "zip", "json", "docx", "odt", "html", "md", "txt", "epub", "rtf"],
-    legal: { terms_version: "mock-1", privacy_version: "mock-1" },
-    analytics: flag("analytics") ? { script_url: "/mock-analytics.js" } : null,
-    operator: flag("nooperator")
-      ? { name: null, address: null, contact_email: null, privacy_email: null }
-      : {
-        name: "Example Operator Ltd",
-        address: "1 Example Street, Example City",
-        contact_email: "hello@example.com",
-        privacy_email: "privacy@example.com",
-      },
     research_backends: ["openalex", "crossref", "arxiv"],
   };
 }
@@ -56,32 +45,12 @@ export const PRESETS: ProviderPreset[] = [
   },
 ];
 
-const LEGAL_TITLES: Record<string, string> = {
-  terms: "Terms of Service",
-  privacy: "Privacy Policy",
-  cookies: "Cookie Policy",
-  refunds: "Refund Policy",
-  "acceptable-use": "Acceptable Use",
-  copyright: "Copyright and Takedowns",
-  subprocessors: "Sub-processors",
-  dpa: "Data Processing Agreement",
-  "ai-disclosure": "AI Disclosure",
-  licenses: "Open Source Licences",
-};
+export const NOTICE_TITLES: Record<NoticeName, string> = { about: "About", licenses: "Open-source licenses" };
 
-export const LEGAL: LegalDoc[] = Object.entries(LEGAL_TITLES).map(([slug, title]) => ({
-  slug,
-  title,
-  version: "mock-1",
-  html: `<h1>${title}</h1>
-<p>This is placeholder text from the development mock. The operator's real ${title.toLowerCase()} is served here.</p>
+export const NOTICE_HTML = `<p>This is placeholder text from the development mock. The server's own page is served here.</p>
 <h2>What this page covers</h2>
-<p>A legal page is ordinary rendered Markdown: headings, paragraphs, lists, links and tables.</p>
-<ul><li>A first point, long enough to wrap onto a second line at narrow widths so the list indentation can be checked.</li><li>A second point with a <a href="/legal/privacy">link to another page</a>.</li></ul>
-<h2>Contact</h2>
-<p>Questions go to <a href="mailto:privacy@example.com">privacy@example.com</a>.</p>
-<table><thead><tr><th>Item</th><th>Detail</th></tr></thead><tbody><tr><td>Example row</td><td>Example value</td></tr></tbody></table>`,
-}));
+<ul><li>A first point, long enough to wrap onto a second line at narrow widths so the list indentation can be checked.</li><li>A second point with a <a href="/licenses">link to another page</a>.</li></ul>
+<table><thead><tr><th>Item</th><th>Detail</th></tr></thead><tbody><tr><td>Example row</td><td>Example value</td></tr></tbody></table>`;
 
 /** Obvious placeholders: the DOI prefix 10.0000 is not registered. */
 export const SOURCES: Source[] = [

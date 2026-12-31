@@ -11,7 +11,7 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY crates crates
 COPY server server
-COPY legal legal
+COPY notices notices
 COPY --from=web /app/web/dist web/dist
 RUN cargo build --release --locked -p server
 

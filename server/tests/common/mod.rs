@@ -113,7 +113,7 @@ impl Server {
 
     /// Registers an account and returns its session cookie.
     pub async fn register(&self, email: &str) -> String {
-        let body = json!({ "email": email, "password": PASSWORD, "accept_terms": true, "confirm_age": true });
+        let body = json!({ "email": email, "password": PASSWORD });
         let reply = self.send(Method::POST, "/api/auth/register", None, Some(body)).await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.text());
         session_cookie(&reply)

@@ -12,15 +12,6 @@ export async function setSpeed(page: Page, speed: number): Promise<void> {
   await page.addInitScript((value) => localStorage.setItem("mock:speed", String(value)), speed);
 }
 
-/** Pre-answers the cookie notice, for tests that are not about it. */
-export async function skipCookieNotice(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    if (!localStorage.getItem("cookie-choice")) {
-      localStorage.setItem("cookie-choice", JSON.stringify({ choice: "acknowledged", at: "2026-12-22T00:00:00.000Z" }));
-    }
-  });
-}
-
 /** Scrolls every picture into view, so the lazily loaded ones are fetched and decoded. */
 export async function loadPictures(page: Page): Promise<void> {
   for (const img of await page.getByRole("img").all()) {
@@ -34,8 +25,6 @@ export async function register(page: Page): Promise<void> {
   await page.goto("/register");
   await page.getByLabel("Email", { exact: true }).fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByLabel(/I agree to the Terms of Service/).check();
-  await page.getByLabel(/or older/).check();
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Papers" })).toBeVisible();
 }
@@ -108,7 +97,6 @@ export async function showEditor(page: Page): Promise<void> {
 /** Registers, adds the demo models, and writes one paper from a thesis. */
 export async function finishedPaper(page: Page, speed = 10): Promise<void> {
   await setSpeed(page, speed);
-  await skipCookieNotice(page);
   await register(page);
   await addDemoModel(page);
   await startPaper(page);

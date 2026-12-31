@@ -1,11 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "../lib/api";
-import { keys, useBrand, useConfig, useSession, useSignOut } from "../lib/queries";
-import { analyticsScript } from "../lib/consent";
+import { useBrand, useSession, useSignOut } from "../lib/queries";
 import { BrandMark } from "./BrandMark";
-import { CookieNotice } from "./CookieNotice";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `flex min-h-9 items-center rounded-[0.3rem] px-2 no-underline ${
@@ -46,33 +42,14 @@ function Header() {
   );
 }
 
-function Footer({ onCookieSettings }: { onCookieSettings: () => void }) {
-  const config = useConfig().data;
-  const legal = useQuery({ queryKey: keys.legal, queryFn: api.legal, staleTime: Infinity });
-  const operator = config?.operator;
+function Footer() {
   return (
-    <footer className="border-t border-rule bg-paper px-4 py-5 text-sm text-ink-2 sm:px-6">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <nav aria-label="Legal" className="flex flex-wrap gap-x-4 gap-y-1">
-          {legal.data?.map((doc) => (
-            <Link key={doc.slug} to={`/legal/${doc.slug}`} className="flex min-h-6 items-center text-ink-2">{doc.title}</Link>
-          ))}
-          {config && analyticsScript(config) && (
-            <button type="button" className="min-h-6 text-ink-2 underline decoration-[0.07em] underline-offset-[0.18em]" onClick={onCookieSettings}>
-              Cookie settings
-            </button>
-          )}
-        </nav>
-        {(operator?.name || operator?.address || operator?.contact_email) && (
-          <address className="ml-auto flex flex-wrap gap-x-3 gap-y-1 not-italic">
-            {operator.name && <span>Operated by {operator.name}</span>}
-            {operator.address && <span className="whitespace-pre-line">{operator.address}</span>}
-            {operator.contact_email && (
-              <a href={`mailto:${operator.contact_email}`} className="flex min-h-6 items-center text-ink-2">{operator.contact_email}</a>
-            )}
-          </address>
-        )}
-      </div>
+    <footer className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-rule bg-paper px-4 py-4 text-sm text-ink-2 sm:px-6">
+      <p className="mr-auto">A personal experiment. Papers are written by AI, so check them before you rely on them.</p>
+      <nav aria-label="Footer" className="flex flex-wrap gap-x-4 gap-y-1">
+        <Link to="/about" className="flex min-h-6 items-center text-ink-2">About</Link>
+        <Link to="/licenses" className="flex min-h-6 items-center text-ink-2">Open-source licenses</Link>
+      </nav>
     </footer>
   );
 }
@@ -83,7 +60,6 @@ export function Shell() {
   const fill = useMatch("/app/p/:id") !== null;
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
-  const [cookieSettings, setCookieSettings] = useState(0);
   // After a client-side navigation, show the top of the new page and start keyboard and screen-reader users at its content.
   useEffect(() => {
     if (first.current) {
@@ -96,14 +72,13 @@ export function Shell() {
   return (
     <div className="flex min-h-dvh flex-col">
       <a href="#main" className="skip-link">Skip to content</a>
-      <CookieNotice reopen={cookieSettings} />
       <div className={`flex flex-col ${fill ? "h-dvh min-h-[34rem]" : "grow"}`}>
         <Header />
         <main id="main" ref={main} tabIndex={-1} className={`flex min-h-0 grow flex-col outline-none ${fill ? "" : "pb-12"}`}>
           <Outlet />
         </main>
       </div>
-      <Footer onCookieSettings={() => setCookieSettings((n) => n + 1)} />
+      <Footer />
     </div>
   );
 }

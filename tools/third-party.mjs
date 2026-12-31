@@ -1,5 +1,5 @@
 // Lists every third-party component that ships in the server binary and the web bundle.
-// Writes legal/licenses.md (the summary page) and web/public/third-party-licenses.txt (full license texts).
+// Writes notices/licenses.md (the summary page) and web/public/third-party-licenses.txt (full license texts).
 // Usage: node tools/third-party.mjs   (run after `npm ci` in web/, and whenever dependencies change)
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -140,10 +140,9 @@ if (unusual.length) {
 
 const page = `---
 title: "Open-source licenses"
-version: "${new Date().toISOString().slice(0, 10)}"
 ---
 
-This service is built with open-source software. Each component below is used under the license shown, and remains
+This software is built with open-source software. Each component below is used under the license shown, and remains
 the property of its authors. The full license texts and copyright notices are in
 [third-party-licenses.txt](/third-party-licenses.txt).
 
@@ -178,7 +177,7 @@ ${table(rust)}
 ${table(web)}
 `;
 
-writeFileSync(join(root, "legal", "licenses.md"), page);
+writeFileSync(join(root, "notices", "licenses.md"), page);
 const header = "Third-party software notices\n\nThe components below ship as part of this application.\n\n";
 writeFileSync(join(root, "web", "public", "third-party-licenses.txt"), header + fullTexts(all));
 console.log(`${rust.length} server components, ${web.length} web components; all licenses are in the permissive set.`);

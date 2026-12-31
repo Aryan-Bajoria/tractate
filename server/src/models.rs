@@ -36,28 +36,12 @@ pub struct User {
     pub id: String,
     pub email: String,
     pub created_at: String,
-    pub marketing_opt_in: bool,
-}
-
-/// What the signed-in person's browser is told about them.
-#[derive(Debug, Serialize)]
-pub struct Profile {
-    #[serde(flatten)]
-    pub user: User,
-    /// Legal documents whose current version this person has not accepted yet.
-    pub must_accept: Vec<&'static str>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct RegisterRequest {
     pub email: String,
     pub password: String,
-    #[serde(default)]
-    pub accept_terms: bool,
-    #[serde(default)]
-    pub confirm_age: bool,
-    #[serde(default)]
-    pub marketing_opt_in: bool,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]

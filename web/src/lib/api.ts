@@ -1,5 +1,5 @@
 import type {
-  AppConfig, CompileResult, Diff, Effort, Id, LegalDoc, LegalDocSummary, ModelEntry, Note,
+  AppConfig, CompileResult, Diff, Effort, Id, ModelEntry, Note, Notice, NoticeName,
   PaperDetail, PaperSummary, Provider, ProviderKind, ProviderPreset, ProviderTest,
   RegisterRequest, Run, RunRequest, SaveVersionRequest, Source, User, Version, VersionFull,
 } from "./types";
@@ -72,17 +72,13 @@ const paper = (id: Id) => `/api/papers/${encodeURIComponent(id)}`;
 
 export const api = {
   config: () => get<AppConfig>("/api/config"),
-  legal: () => get<LegalDocSummary[]>("/api/legal"),
-  legalDoc: (slug: string) => get<LegalDoc>(`/api/legal/${encodeURIComponent(slug)}`),
+  notice: (name: NoticeName) => get<Notice>(`/api/notices/${name}`),
   register: (body: RegisterRequest) => post<User>("/api/auth/register", body),
   login: (body: { email: string; password: string }) => post<User>("/api/auth/login", body),
   logout: () => post<undefined>("/api/auth/logout"),
-  unsubscribe: (token: string) => post<{ email_hint: string }>("/api/unsubscribe", { token }),
 
   me: () => get<User>("/api/me"),
-  acceptTerms: () => post<User>("/api/me/accept", { accept_terms: true }),
-  updateMe: (body: { marketing_opt_in: boolean } | { current_password: string; new_password: string }) =>
-    patch<User>("/api/me", body),
+  updateMe: (body: { current_password: string; new_password: string }) => patch<User>("/api/me", body),
   deleteMe: (password: string) => del("/api/me", { password }),
 
   presets: () => get<ProviderPreset[]>("/api/provider-presets"),

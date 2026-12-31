@@ -1,4 +1,4 @@
-//! Secrets at rest and signed tokens, all derived from one server key.
+//! Secrets at rest, sealed with one server key, and session tokens.
 
 use std::io::ErrorKind;
 use std::path::Path;
@@ -16,7 +16,6 @@ const NONCE_LEN: usize = 12;
 #[derive(Clone)]
 pub struct Crypto {
     sealing: Key<Aes256Gcm>,
-    signing: [u8; 32],
 }
 
 impl Crypto {
@@ -43,7 +42,7 @@ impl Crypto {
             .ok()
             .and_then(|bytes| bytes.try_into().ok())
             .ok_or_else(|| anyhow::anyhow!("SECRET_KEY must be 32 random bytes, base64-encoded"))?;
-        Ok(Self { sealing: derive(&master, b"seal").into(), signing: derive(&master, b"sign") })
+        Ok(Self { sealing: derive(&master, b"seal").into() })
     }
 
     /// AES-256-GCM. The random nonce is stored in front of the ciphertext.
@@ -58,31 +57,6 @@ impl Crypto {
         let nonce = Nonce::try_from(nonce).ok()?;
         let plain = Aes256Gcm::new(&self.sealing).decrypt(&nonce, ciphertext).ok()?;
         String::from_utf8(plain).ok()
-    }
-
-    /// A token that carries `payload` and cannot be forged or reused for another purpose.
-    pub fn sign(&self, purpose: &str, payload: &str) -> String {
-        format!("{}.{}", URL_SAFE_NO_PAD.encode(payload), URL_SAFE_NO_PAD.encode(self.mac(purpose, payload)))
-    }
-
-    /// The payload of a token made by `sign` for the same purpose.
-    pub fn verify(&self, purpose: &str, token: &str) -> Option<String> {
-        let (payload, mac) = token.split_once('.')?;
-        let payload = String::from_utf8(URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
-        let mac = URL_SAFE_NO_PAD.decode(mac).ok()?;
-        let mut expected = Hmac::<Sha256>::new_from_slice(&self.signing).ok()?;
-        expected.update(purpose.as_bytes());
-        expected.update(&[0]);
-        expected.update(payload.as_bytes());
-        expected.verify_slice(&mac).ok().map(|()| payload)
-    }
-
-    fn mac(&self, purpose: &str, payload: &str) -> Vec<u8> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.signing).expect("HMAC accepts any key length");
-        mac.update(purpose.as_bytes());
-        mac.update(&[0]);
-        mac.update(payload.as_bytes());
-        mac.finalize().into_bytes().to_vec()
     }
 }
 
@@ -155,17 +129,6 @@ mod tests {
         let error = Crypto::load(None, dir.path()).err().expect("an unreadable key stops the server");
         assert!(error.to_string().contains("could not read the key file"), "{error}");
         assert_eq!(std::fs::read(&path).unwrap(), [0xff, 0xfe]);
-    }
-
-    #[test]
-    fn signed_tokens_are_bound_to_purpose_and_payload() {
-        let (c, _dir) = crypto();
-        let token = c.sign("unsubscribe", "user-1");
-        assert_eq!(c.verify("unsubscribe", &token).as_deref(), Some("user-1"));
-        assert_eq!(c.verify("reset", &token), None);
-        let forged = format!("{}.{}", URL_SAFE_NO_PAD.encode("user-2"), token.split_once('.').unwrap().1);
-        assert_eq!(c.verify("unsubscribe", &forged), None);
-        assert_eq!(c.verify("unsubscribe", "garbage"), None);
     }
 
     #[test]

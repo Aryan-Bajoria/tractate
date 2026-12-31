@@ -26,9 +26,6 @@ for (const viewport of VIEWPORTS) {
       // Signed out
       await page.goto("/");
       await expect(page.getByRole("heading", { level: 1 })).toContainText("Several models write one paper");
-      await expect(page.getByRole("region", { name: "Cookies" })).toBeVisible();
-      await shot("landing-with-cookie-notice");
-      await page.getByRole("region", { name: "Cookies" }).getByRole("button", { name: "OK" }).click();
       await loadPictures(page);
       await shot("landing", true);
       await page.getByRole("main").getByRole("link", { name: "Log in" }).first().click();
@@ -39,14 +36,11 @@ for (const viewport of VIEWPORTS) {
       await page.getByLabel("Email", { exact: true }).fill(EMAIL);
       await page.getByLabel("Password").fill("short");
       await page.getByRole("button", { name: "Create account" }).click();
-      await expect(page.getByText("Tick both boxes above")).toBeVisible();
+      await expect(page.getByText(/The password needs/)).toBeVisible();
       await shot("register-with-errors", true);
-      await page.goto("/legal/privacy");
-      await expect(page.getByRole("heading", { level: 1, name: "Privacy Policy" })).toBeVisible();
-      await shot("legal", true);
-      await page.goto("/unsubscribe?token=demo");
-      await expect(page.getByText("You will no longer receive")).toBeVisible();
-      await shot("unsubscribe");
+      await page.goto("/about");
+      await expect(page.getByRole("heading", { level: 1, name: "About" })).toBeVisible();
+      await shot("about", true);
       await page.goto("/nowhere");
       await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
       await shot("not-found");
@@ -150,17 +144,8 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("heading", { name: "Delete account" })).toBeVisible();
       await shot("account", true);
 
-      // Operator variants: analytics configured, and no LaTeX engine
-      await page.evaluate(() => {
-        localStorage.removeItem("cookie-choice");
-        localStorage.setItem("mock:analytics", "1");
-        localStorage.setItem("mock:noengine", "1");
-      });
-      await page.goto("/legal/cookies");
-      await expect(page.getByRole("button", { name: "Allow analytics" })).toBeVisible();
-      await expect(page.getByRole("heading", { level: 1, name: "Cookie Policy" })).toBeVisible();
-      await shot("cookie-notice-with-analytics");
-      await page.getByRole("button", { name: "Essential only" }).click();
+      // A server without a LaTeX engine
+      await page.evaluate(() => localStorage.setItem("mock:noengine", "1"));
       await page.goto("/app");
       await page.getByRole("link", { name: "A narrow reading of the claim" }).click();
       await openTab(page, "PDF");

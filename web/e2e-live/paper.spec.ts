@@ -17,8 +17,6 @@ async function signUp(page: Page, email: string): Promise<void> {
   await page.goto("/register");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByLabel(/I agree to the Terms of Service/).check();
-  await page.getByLabel(/or older/).check();
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Papers" })).toBeVisible();
 }
@@ -120,10 +118,10 @@ test("the start page loads whole under the server's content security policy", as
 });
 
 test("only the sign-in cookie is set, and an account can be exported and deleted", async ({ page, context }) => {
-  await page.goto("/legal/privacy");
-  await expect(page.getByRole("heading", { level: 1, name: "Privacy Policy" })).toBeVisible();
+  await page.goto("/about");
+  await expect(page.getByRole("heading", { level: 1, name: "About" })).toBeVisible();
   expect(await context.cookies(), "no cookie before signing in").toEqual([]);
-  await audit(page, "privacy policy on the real server");
+  await audit(page, "about page on the real server");
 
   await signUp(page, "leaver@example.com");
   const cookies = await context.cookies();

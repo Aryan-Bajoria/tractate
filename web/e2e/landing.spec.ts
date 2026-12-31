@@ -1,12 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { audit } from "./audit";
-import { loadPictures, register, skipCookieNotice } from "./helpers";
+import { loadPictures, register } from "./helpers";
 
 const flag = (page: Page, name: string) => page.addInitScript((key) => localStorage.setItem(key, "1"), `mock:${name}`);
-
-test.beforeEach(async ({ page }) => {
-  await skipCookieNotice(page);
-});
 
 test("the start page says what the product does, what it cannot do, and leads to an account", async ({ page, baseURL }) => {
   const origin = new URL(baseURL ?? "").origin;
@@ -47,13 +43,9 @@ test("the start page says what the product does, what it cannot do, and leads to
   expect(text).not.toMatch(/\bfree\b|pricing|per month|\$\d|€\d|discount|limited time|hurry|only \d+ left|ends (in|soon)/i);
   expect(text).not.toMatch(/SOC ?2|ISO ?27001|HIPAA|GDPR|certified|compliant|uptime|99\.\d|\bbest\b(?!-known)|publication-ready|accurate|guarantee/i);
 
-  // The footer carries the legal pages and the operator's contact details.
   const footer = page.getByRole("contentinfo");
-  await expect(footer.getByRole("link", { name: "Terms of Service" })).toBeVisible();
-  await expect(footer.getByRole("link", { name: "Privacy Policy" })).toBeVisible();
-  await expect(footer.getByText("Operated by Example Operator Ltd")).toBeVisible();
-  await expect(footer.getByText("1 Example Street, Example City")).toBeVisible();
-  await expect(footer.getByRole("link", { name: "hello@example.com" })).toHaveAttribute("href", "mailto:hello@example.com");
+  await expect(footer).toContainText("Papers are written by AI");
+  await expect(footer.getByRole("link")).toHaveText(["About", "Open-source licenses"]);
 
   // The icon is ours and is served.
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/favicon.svg");
@@ -109,7 +101,6 @@ test("the start page fits a 360 px phone", async ({ page }) => {
 
 test("a server that takes no new accounts offers only the way in", async ({ page }) => {
   await flag(page, "nosignup");
-  await flag(page, "nooperator");
   await flag(page, "noengine");
   await page.goto("/");
   const main = page.getByRole("main");
@@ -119,11 +110,6 @@ test("a server that takes no new accounts offers only the way in", async ({ page
   // No LaTeX engine: the page does not promise a PDF.
   await expect(main.getByText(/You get LaTeX, and every passage/)).toBeVisible();
   await expect(main.getByText("This server cannot build PDFs.")).toBeVisible();
-  // No operator details configured: nothing stands in for them.
-  const footer = page.getByRole("contentinfo");
-  await expect(footer.getByRole("link", { name: "Terms of Service" })).toBeVisible();
-  await expect(footer.getByText(/Operated by|@/)).toHaveCount(0);
-  await expect(footer.locator("address")).toHaveCount(0);
   await audit(page, "start page, registration closed");
 });
 

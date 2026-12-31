@@ -5,7 +5,7 @@ import type {
 import { applyChange, changedRange, rangesToSpans, spansToRanges } from "../lib/spans";
 import { excerpt } from "../lib/format";
 
-export interface MockUser extends Omit<User, "must_accept"> {
+export interface MockUser extends User {
   password: string;
 }
 

@@ -153,7 +153,7 @@ impl FromRequestParts<AppState> for Session {
 pub async fn signed_in(app: &AppState, headers: &HeaderMap) -> ApiResult<User> {
     let token = session_token(headers).ok_or(AppError::Unauthorized)?;
     sqlx::query_as(
-        "SELECT u.id, u.email, u.created_at, u.marketing_opt_in
+        "SELECT u.id, u.email, u.created_at
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ? AND s.expires_at > ?",
     )

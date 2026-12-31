@@ -1,13 +1,10 @@
-//! Accounts, consent, privacy controls, provider keys and the request guard.
+//! Accounts, privacy controls, provider keys and the request guard.
 
 mod common;
 
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode};
 use common::{PASSWORD, Server, session_cookie};
 use serde_json::{Value, json};
-use tractate::api::UNSUBSCRIBE;
-use tractate::email::{self, Announcement};
 use tractate::retention;
 
 async fn count(server: &Server, table: &str) -> i64 {
@@ -18,45 +15,27 @@ async fn count(server: &Server, table: &str) -> i64 {
 }
 
 fn registration(email: &str) -> Value {
-    json!({ "email": email, "password": PASSWORD, "accept_terms": true, "confirm_age": true })
+    json!({ "email": email, "password": PASSWORD })
 }
 
 #[tokio::test]
-async fn registration_needs_consent_and_records_it() {
+async fn registration_checks_its_input() {
     let server = Server::start(&[("WORKER", "false")]).await;
     let register = |body: Value| server.send(Method::POST, "/api/auth/register", None, Some(body));
 
-    let mut no_terms = registration("a@example.org");
-    no_terms["accept_terms"] = json!(false);
-    let mut no_age = registration("a@example.org");
-    no_age["confirm_age"] = json!(false);
     let mut weak = registration("a@example.org");
     weak["password"] = json!("short");
-    for refused in [no_terms, no_age, weak, registration("not-an-email")] {
+    for refused in [weak, registration("not-an-email")] {
         assert_eq!(register(refused.clone()).await.status, StatusCode::BAD_REQUEST, "{refused}");
     }
     assert_eq!(count(&server, "users").await, 0);
 
     let created = register(registration("A@Example.org")).await;
     let user = created.ok();
-    assert_eq!((user["email"].as_str(), user["marketing_opt_in"].as_bool()), (Some("a@example.org"), Some(false)));
+    assert_eq!(user["email"], "a@example.org");
     assert!(user.get("password_hash").is_none());
     let cookie = created.headers["set-cookie"].to_str().unwrap().to_owned();
     assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"), "{cookie}");
-
-    let consents: Vec<(String, String, bool)> =
-        sqlx::query_as("SELECT kind, version, granted FROM consents ORDER BY id")
-            .fetch_all(&server.app.store.db)
-            .await
-            .unwrap();
-    let terms_version = server.app.legal.version("terms").to_owned();
-    assert_eq!(consents.len(), 4);
-    assert!(consents.contains(&("terms".into(), terms_version, true)));
-    assert!(consents.contains(&("age".into(), "16".into(), true)));
-    assert!(
-        consents.iter().any(|(kind, _, granted)| kind == "marketing" && !granted),
-        "marketing is opt-in, never assumed"
-    );
 
     let duplicate = register(registration("a@example.org")).await;
     assert_eq!(duplicate.status, StatusCode::CONFLICT);
@@ -296,7 +275,6 @@ async fn people_can_export_and_delete_everything() {
     assert!(export.headers["content-disposition"].to_str().unwrap().starts_with("attachment"));
     let data = export.ok();
     assert_eq!(data["account"]["email"], "leaver@example.org");
-    assert_eq!(data["consents"].as_array().unwrap().len(), 4);
     let exported = &data["papers"][0];
     assert_eq!(exported["paper"]["id"], paper.as_str());
     assert!(exported["versions"].as_array().unwrap().len() > 3 && exported["versions"][0]["tex"].is_string());
@@ -312,7 +290,6 @@ async fn people_can_export_and_delete_everything() {
     for table in [
         "users",
         "sessions",
-        "consents",
         "providers",
         "models",
         "papers",
@@ -326,107 +303,6 @@ async fn people_can_export_and_delete_everything() {
         assert_eq!(count(&server, table).await, 0, "{table} still holds rows after the account was deleted");
     }
     assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 0, "cached PDFs are deleted with the account");
-}
-
-#[tokio::test]
-async fn marketing_email_is_opt_in_and_one_click_to_leave() {
-    let vars =
-        [("WORKER", "false"), ("OPERATOR_NAME", "Example Ltd"), ("OPERATOR_ADDRESS", "1 Example Street, Exampletown")];
-    let server = Server::start(&vars).await;
-    let cookie = server.register("reader@example.org").await;
-    let user = server.as_user(&cookie);
-    let id = user.get("/api/me").await.ok()["id"].as_str().unwrap().to_owned();
-
-    assert_eq!(user.patch("/api/me", json!({ "marketing_opt_in": true })).await.ok()["marketing_opt_in"], true);
-    let announcement = Announcement { subject: "News".into(), body: "Something changed.".into() };
-    let from = "News <news@example.org>".parse().unwrap();
-    let message = email::compose(&server.app, &from, &id, "reader@example.org", &announcement).unwrap();
-    let raw = String::from_utf8(message.formatted()).unwrap();
-    assert!(raw.contains("List-Unsubscribe: <http://127.0.0.1:8787/api/unsubscribe?token="), "{raw}");
-    assert!(raw.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"));
-    assert!(raw.contains("Example Ltd, 1 Example Street, Exampletown") && raw.contains("/unsubscribe?token="));
-
-    // The link works without signing in; a forged or repurposed token does not.
-    let token = server.app.crypto.sign(UNSUBSCRIBE, &id);
-    let forged = server.app.crypto.sign("something-else", &id);
-    for bad in [forged.as_str(), "garbage", ""] {
-        let reply = server.send(Method::POST, &format!("/api/unsubscribe?token={bad}"), None, None).await;
-        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
-    }
-    let one_click = server.send(Method::POST, &format!("/api/unsubscribe?token={token}"), None, None).await;
-    assert_eq!(one_click.ok(), json!({ "email_hint": "r***@example.org" }));
-    assert_eq!(user.get("/api/me").await.ok()["marketing_opt_in"], false);
-    let from_page = server.send(Method::POST, "/api/unsubscribe", None, Some(json!({ "token": token }))).await;
-    assert_eq!(from_page.status, StatusCode::OK, "unsubscribing twice is harmless");
-
-    let history: Vec<bool> = sqlx::query_scalar("SELECT granted FROM consents WHERE kind = 'marketing' ORDER BY id")
-        .fetch_all(&server.app.store.db)
-        .await
-        .unwrap();
-    assert_eq!(history, [false, true, false, false], "every change of mind is on record");
-
-    let anonymous = Server::start(&[("WORKER", "false")]).await;
-    let nobody = email::compose(&anonymous.app, &from, &id, "reader@example.org", &announcement);
-    assert!(nobody.is_err(), "marketing email is not sent without the sender's name and address");
-}
-
-#[tokio::test]
-async fn mail_clients_can_unsubscribe_with_one_click() {
-    let server = Server::start(&[("WORKER", "false")]).await;
-    let mut body = registration("reader@example.org");
-    body["marketing_opt_in"] = json!(true);
-    let registered = server.send(Method::POST, "/api/auth/register", None, Some(body)).await;
-    let cookie = session_cookie(&registered);
-    let token = server.app.crypto.sign(UNSUBSCRIBE, registered.ok()["id"].as_str().unwrap());
-
-    // What a mail service sends for the List-Unsubscribe header: a form post, from its own site.
-    let from_mail_service = |uri: String| {
-        Request::builder()
-            .method(Method::POST)
-            .uri(uri)
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .header(header::ORIGIN, "https://mail.example")
-            .header("sec-fetch-site", "cross-site")
-            .body(Body::from("List-Unsubscribe=One-Click"))
-            .unwrap()
-    };
-    let reply = server.request(from_mail_service(format!("/api/unsubscribe?token={token}"))).await;
-    assert_eq!(reply.ok(), json!({ "email_hint": "r***@example.org" }));
-    assert_eq!(server.as_user(&cookie).get("/api/me").await.ok()["marketing_opt_in"], false);
-
-    let elsewhere = server.request(from_mail_service("/api/auth/logout".to_owned())).await;
-    assert_eq!(elsewhere.status, StatusCode::FORBIDDEN, "only unsubscribing is open to other sites");
-}
-
-#[tokio::test]
-async fn changed_terms_must_be_accepted_again() {
-    let server = Server::start(&[("WORKER", "false")]).await;
-    let cookie = server.register("ada@example.org").await;
-    let user = server.as_user(&cookie);
-    assert_eq!(user.get("/api/me").await.ok()["must_accept"], json!([]));
-
-    // The terms the account accepted are no longer the current ones.
-    sqlx::query("UPDATE consents SET version = '2020-01-01' WHERE kind = 'terms'")
-        .execute(&server.app.store.db)
-        .await
-        .unwrap();
-    assert_eq!(user.get("/api/me").await.ok()["must_accept"], json!(["terms"]));
-    let login = json!({ "email": "ada@example.org", "password": PASSWORD });
-    assert_eq!(
-        server.send(Method::POST, "/api/auth/login", None, Some(login)).await.ok()["must_accept"],
-        json!(["terms"])
-    );
-
-    let unticked = user.post("/api/me/accept", json!({ "accept_terms": false })).await;
-    assert_eq!(unticked.status, StatusCode::BAD_REQUEST);
-    assert_eq!(user.post("/api/me/accept", json!({ "accept_terms": true })).await.ok()["must_accept"], json!([]));
-
-    let accepted: Vec<String> = sqlx::query_scalar("SELECT version FROM consents WHERE kind = 'terms' ORDER BY id")
-        .fetch_all(&server.app.store.db)
-        .await
-        .unwrap();
-    assert_eq!(accepted, ["2020-01-01", server.app.legal.version("terms")], "both acceptances stay on record");
-    assert_eq!(count(&server, "consents").await, 5, "accepting again records only what changed");
 }
 
 #[tokio::test]
@@ -483,23 +359,15 @@ async fn the_request_guard_and_public_pages() {
     let server = Server::start(&[("WORKER", "false"), ("SESSION_DAYS", "14")]).await;
     let config = server.send(Method::GET, "/api/config", None, None).await;
     let body = config.ok();
-    assert_eq!((body["brand"].as_str(), body["minimum_age"].as_i64()), (Some("Tractate"), Some(16)));
-    assert!(body["analytics"].is_null(), "no analytics unless the operator configures it");
+    assert_eq!(body["brand"], "Tractate");
     assert!(body["export_formats"].as_array().unwrap().iter().any(|f| f == "pdf"));
     assert_eq!(config.headers["cache-control"], "no-store");
     assert!(config.headers["content-security-policy"].to_str().unwrap().contains("default-src 'self'"));
     assert_eq!(config.headers["x-content-type-options"], "nosniff");
 
-    let docs = server.send(Method::GET, "/api/legal", None, None).await.ok();
-    let slugs: Vec<&str> = docs.as_array().unwrap().iter().map(|d| d["slug"].as_str().unwrap()).collect();
-    for slug in ["terms", "privacy", "cookies", "subprocessors", "refunds", "acceptable-use", "copyright", "dpa"] {
-        assert!(slugs.contains(&slug), "no {slug} document in {slugs:?}");
-        let doc = server.send(Method::GET, &format!("/api/legal/{slug}"), None, None).await.ok();
-        assert!(doc["html"].as_str().unwrap().len() > 500 && !doc["html"].as_str().unwrap().contains("{{"), "{slug}");
-    }
-    let cookies = server.send(Method::GET, "/api/legal/cookies", None, None).await.ok();
-    assert!(cookies["html"].as_str().unwrap().contains("14 days"), "the policy states the configured session length");
-    assert_eq!(server.send(Method::GET, "/api/legal/nope", None, None).await.status, StatusCode::NOT_FOUND);
+    let about = server.send(Method::GET, "/api/notices/about", None, None).await.ok();
+    assert!(about["html"].as_str().unwrap().contains("14 days"), "the page states the configured session length");
+    assert_eq!(server.send(Method::GET, "/api/notices/nope", None, None).await.status, StatusCode::NOT_FOUND);
     assert_eq!(server.send(Method::GET, "/api/nope", None, None).await.error_code(), "not_found");
     assert_eq!(server.send(Method::GET, "/health", None, None).await.ok(), json!({ "status": "ok" }));
 

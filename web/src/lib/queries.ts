@@ -2,13 +2,12 @@ import { QueryCache, QueryClient, MutationCache, useMutation, useQuery, useQuery
 import { useNavigate } from "react-router";
 import { ApiError, api } from "./api";
 import { FALLBACK_BRAND } from "./brand";
-import type { Id, User } from "./types";
+import type { Id, NoticeName, User } from "./types";
 
 export const keys = {
   config: ["config"] as const,
   me: ["me"] as const,
-  legal: ["legal"] as const,
-  legalDoc: (slug: string) => ["legal", slug] as const,
+  notice: (name: NoticeName) => ["notice", name] as const,
   presets: ["provider-presets"] as const,
   providers: ["providers"] as const,
   papers: ["papers"] as const,

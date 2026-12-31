@@ -36,7 +36,6 @@ const middleware: Connect.NextHandleFunction = (req, res, next) => {
   };
   if (req.method !== "GET") return next();
   if (url.pathname === "/health") return send("application/json", '{"status":"ok"}');
-  if (url.pathname === "/mock-analytics.js") return send("text/javascript", "window.mockAnalyticsLoaded = true;\n");
   if (/^\/api\/papers\/[^/]+\/pdf$/.test(url.pathname)) {
     const seq = url.searchParams.get("seq") ?? "head";
     return send(

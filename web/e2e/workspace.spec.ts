@@ -1,12 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { audit } from "./audit";
 import {
-  DEMO_LEAD, addDemoModel, editor, finishedPaper, openTab, register, setSpeed, showEditor, skipCookieNotice, startPaper,
+  DEMO_LEAD, addDemoModel, editor, finishedPaper, openTab, register, setSpeed, showEditor, startPaper,
 } from "./helpers";
 
 test("a failed run says what went wrong and offers to start again", async ({ page }) => {
   await setSpeed(page, 10);
-  await skipCookieNotice(page);
   await register(page);
   await addDemoModel(page);
   await startPaper(page, { thesis: "This thesis makes the mock run fail [fail].", title: "A run that fails" });
@@ -22,7 +21,6 @@ test("a failed run says what went wrong and offers to start again", async ({ pag
 
 test("a run can be stopped, after a confirmation", async ({ page }) => {
   await setSpeed(page, 2);
-  await skipCookieNotice(page);
   await register(page);
   await addDemoModel(page);
   await startPaper(page);
@@ -161,7 +159,6 @@ test("attribution survives without colour: every author has a name, a tag and it
 test("with reduced motion, newly written lines are not animated", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await setSpeed(page, 4);
-  await skipCookieNotice(page);
   await register(page);
   await addDemoModel(page);
   await startPaper(page);
@@ -176,11 +173,11 @@ for (const size of [{ name: "360 px wide", width: 360, height: 740 }, { name: "2
     test("every screen fits without sideways scrolling and passes the audit", async ({ page }) => {
       test.setTimeout(120_000);
       await page.goto("/login");
-      await expect(page.getByRole("region", { name: "Cookies" })).toBeVisible();
-      await audit(page, "login with cookie notice");
-      await page.goto("/legal/privacy");
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      await audit(page, "legal");
+      await audit(page, "login");
+      await page.goto("/about");
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await audit(page, "about");
       await finishedPaper(page);
       await audit(page, "activity");
       await showEditor(page);

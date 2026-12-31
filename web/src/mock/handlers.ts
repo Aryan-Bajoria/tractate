@@ -5,7 +5,7 @@ import {
   HttpError, commit, countWords, db, detail, emit, head, nextId, notFound, now, save, touch,
   type MockPaper, type MockUser,
 } from "./db";
-import { LEGAL, PRESETS, flag, mockConfig, template } from "./fixtures";
+import { NOTICE_HTML, NOTICE_TITLES, PRESETS, mockConfig, template } from "./fixtures";
 import { play, stop } from "./run";
 import { wordDiff } from "./diff";
 
@@ -27,10 +27,7 @@ const authed = route(false);
 
 const bad = (message: string) => new HttpError(400, "bad_request", message);
 const text = (v: unknown) => (typeof v === "string" ? v : "");
-const publicUser = ({ password: _password, ...user }: MockUser): User => ({
-  ...user,
-  must_accept: flag("must-accept") ? ["terms", "privacy"] : [],
-});
+const publicUser = ({ password: _password, ...user }: MockUser): User => user;
 
 function paperOf(id: string | undefined, user: MockUser): MockPaper {
   const p = db.papers.find((x) => x.summary.id === id && x.user === user.id);
@@ -55,11 +52,10 @@ function modelOf(id: string | undefined, user: MockUser): { provider: Provider; 
 const listed = ({ tex: _tex, bib: _bib, spans: _spans, ...v }: VersionFull): Version => v;
 
 open("GET", "/api/config", () => mockConfig());
-open("GET", "/api/legal", () => LEGAL.map(({ slug, title, version }) => ({ slug, title, version })));
-open("GET", "/api/legal/:slug", ({ params }) => {
-  const doc = LEGAL.find((d) => d.slug === params[0]);
-  if (!doc) throw notFound();
-  return doc;
+open("GET", "/api/notices/:slug", ({ params }) => {
+  const title = Object.entries(NOTICE_TITLES).find(([name]) => name === params[0])?.[1];
+  if (!title) throw notFound();
+  return { title, html: NOTICE_HTML };
 });
 
 open("POST", "/api/auth/register", ({ body }) => {
@@ -67,15 +63,11 @@ open("POST", "/api/auth/register", ({ body }) => {
   if (!mockConfig().signup_enabled) throw new HttpError(403, "forbidden", "Registration is closed on this server.");
   if (!/^\S+@\S+\.\S+$/.test(email)) throw bad("Enter a valid email address.");
   if (text(body.password).length < 10) throw bad("The password must be at least 10 characters.");
-  if (body.accept_terms !== true || body.confirm_age !== true) {
-    throw bad("You must accept the terms and confirm your age to register.");
-  }
   if (db.users.some((u) => u.email === email)) {
     throw new HttpError(409, "conflict", "An account with that email already exists.");
   }
   const user: MockUser = {
-    id: nextId("usr"), email, created_at: now(),
-    marketing_opt_in: body.marketing_opt_in === true, password: text(body.password),
+    id: nextId("usr"), email, created_at: now(), password: text(body.password),
   };
   db.users.push(user);
   db.session = user.id;
@@ -91,23 +83,8 @@ open("POST", "/api/auth/login", ({ body }) => {
 open("POST", "/api/auth/logout", () => {
   db.session = null;
 });
-open("POST", "/api/unsubscribe", ({ body }) => {
-  const token = text(body.token);
-  const user = db.users.find((u) => u.id === token) ?? (token === "demo" ? db.users[0] : undefined);
-  if (!user && token !== "demo") throw bad("This unsubscribe link is not valid or has expired.");
-  if (user) user.marketing_opt_in = false;
-  const [name, domain] = (user?.email ?? "ada@example.com").split("@");
-  return { email_hint: `${(name ?? "").charAt(0)}…@${domain}` };
-});
-
 authed("GET", "/api/me", (_ctx, user) => publicUser(user));
-authed("POST", "/api/me/accept", ({ body }, user) => {
-  if (body.accept_terms !== true) throw bad("Accept the Terms of Service and the Privacy Policy to continue.");
-  localStorage.removeItem("mock:must-accept");
-  return publicUser(user);
-});
 authed("PATCH", "/api/me", ({ body }, user) => {
-  if (typeof body.marketing_opt_in === "boolean") user.marketing_opt_in = body.marketing_opt_in;
   if (body.new_password !== undefined) {
     if (body.current_password !== user.password) throw new HttpError(403, "forbidden", "The current password is not correct.");
     if (text(body.new_password).length < 10) throw bad("The new password must be at least 10 characters.");

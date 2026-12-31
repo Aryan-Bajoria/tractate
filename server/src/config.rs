@@ -9,17 +9,6 @@ use axum::http::Uri;
 use research::Backend;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const LOWEST_MINIMUM_AGE: u8 = 13;
-
-#[derive(Debug, Clone, Default)]
-pub struct Operator {
-    pub name: Option<String>,
-    pub address: Option<String>,
-    pub contact_email: Option<String>,
-    pub privacy_email: Option<String>,
-    pub copyright_agent: Option<String>,
-    pub governing_law: Option<String>,
-}
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -28,7 +17,6 @@ pub struct Config {
     pub public_url: String,
     pub brand: String,
     pub signup_enabled: bool,
-    pub minimum_age: u8,
     pub demo_provider: bool,
     pub allow_private_hosts: bool,
     pub allow_unconfined_builds: bool,
@@ -37,20 +25,12 @@ pub struct Config {
     pub log_retention_days: i64,
     pub pdf_cache_days: i64,
     pub inactive_account_days: i64,
-    pub backup_days: Option<i64>,
-    /// The operator's hosting and email providers, as `Name | Purpose | Location` entries separated by `;`.
-    pub subprocessors: Option<String>,
-    pub analytics_script_url: Option<String>,
-    pub operator: Operator,
     pub research: research::ResearchConfig,
-    pub smtp_url: Option<String>,
-    pub mail_from: Option<String>,
     pub latex_timeout: Duration,
     pub llm_timeout: Duration,
     pub max_parallel_runs: usize,
     pub max_parallel_agents: usize,
     pub worker: bool,
-    pub legal_dir: Option<PathBuf>,
     pub demo_delay: Duration,
 }
 
@@ -102,25 +82,12 @@ impl Config {
                 "INACTIVE_ACCOUNT_DAYS must be longer than SESSION_DAYS, or signed-in accounts would be deleted".into(),
             );
         }
-        let minimum_age = parse("MINIMUM_AGE", text("MINIMUM_AGE"), 16)?;
-        if minimum_age < LOWEST_MINIMUM_AGE {
-            return Err(format!(
-                "MINIMUM_AGE cannot be below {LOWEST_MINIMUM_AGE}: there is no parental-consent flow for younger children"
-            ));
-        }
-        // The page loads no script from another site, so the consent notice is all a visitor has to decide on.
-        let analytics_script_url = text("ANALYTICS_SCRIPT_URL");
-        if analytics_script_url.as_deref().is_some_and(|url| !url.starts_with('/') || url.starts_with("//")) {
-            return Err("ANALYTICS_SCRIPT_URL must be a path on this site, such as /stats/script.js".into());
-        }
-
         let cfg = Self {
             public_url,
             bind: bind.parse().map_err(|_| format!("BIND is not an address: {bind}"))?,
             data_dir: text("DATA_DIR").unwrap_or_else(|| "data".into()).into(),
             brand: text("APP_NAME").unwrap_or_else(|| "Tractate".into()),
             signup_enabled: flag("SIGNUP_ENABLED", true)?,
-            minimum_age,
             demo_provider: flag("DEMO_PROVIDER", true)?,
             allow_private_hosts: flag("ALLOW_PRIVATE_PROVIDER_HOSTS", false)?,
             allow_unconfined_builds: flag("ALLOW_UNCONFINED_BUILDS", false)?,
@@ -129,22 +96,6 @@ impl Config {
             log_retention_days: days("LOG_RETENTION_DAYS", 90)?,
             pdf_cache_days: days("PDF_CACHE_DAYS", 30)?,
             inactive_account_days,
-            backup_days: text("BACKUP_RETENTION_DAYS")
-                .map(|v| match v.parse() {
-                    Ok(days) if days >= 0 => Ok(days),
-                    _ => Err(format!("BACKUP_RETENTION_DAYS must be a number of days, or 0 for no backups, not {v}")),
-                })
-                .transpose()?,
-            subprocessors: text("SUBPROCESSORS"),
-            analytics_script_url,
-            operator: Operator {
-                name: text("OPERATOR_NAME"),
-                address: text("OPERATOR_ADDRESS"),
-                contact_email: text("CONTACT_EMAIL"),
-                privacy_email: text("PRIVACY_EMAIL"),
-                copyright_agent: text("COPYRIGHT_AGENT"),
-                governing_law: text("GOVERNING_LAW"),
-            },
             research: research::ResearchConfig {
                 backends,
                 mailto: text("RESEARCH_MAILTO"),
@@ -154,14 +105,11 @@ impl Config {
                 crossref_url: text("CROSSREF_URL").unwrap_or(defaults.crossref_url),
                 arxiv_url: text("ARXIV_URL").unwrap_or(defaults.arxiv_url),
             },
-            smtp_url: text("SMTP_URL"),
-            mail_from: text("MAIL_FROM"),
             latex_timeout: secs("LATEX_TIMEOUT_SECS", 60)?,
             llm_timeout: secs("LLM_TIMEOUT_SECS", 600)?,
             max_parallel_runs: parse("MAX_PARALLEL_RUNS", text("MAX_PARALLEL_RUNS"), 2)?,
             max_parallel_agents: parse("MAX_PARALLEL_AGENTS", text("MAX_PARALLEL_AGENTS"), 6)?,
             worker: flag("WORKER", true)?,
-            legal_dir: text("LEGAL_DIR").map(PathBuf::from),
             demo_delay: parse("DEMO_DELAY_MS", text("DEMO_DELAY_MS"), 300).map(Duration::from_millis)?,
         };
         if !cfg.is_local() && !cfg.is_https() {
@@ -182,25 +130,6 @@ impl Config {
     pub fn is_local(&self) -> bool {
         let uri = self.public_url.parse::<Uri>().ok();
         matches!(uri.as_ref().and_then(Uri::host), Some("127.0.0.1" | "localhost" | "[::1]"))
-    }
-
-    /// Settings the legal pages need but that are not set. A public site does not start without them.
-    pub fn missing_operator_details(&self) -> Vec<&'static str> {
-        let o = &self.operator;
-        [
-            ("OPERATOR_NAME", o.name.is_some()),
-            ("OPERATOR_ADDRESS", o.address.is_some()),
-            ("CONTACT_EMAIL", o.contact_email.is_some()),
-            ("PRIVACY_EMAIL", o.privacy_email.is_some()),
-            ("COPYRIGHT_AGENT", o.copyright_agent.is_some()),
-            ("GOVERNING_LAW", o.governing_law.is_some()),
-            ("SUBPROCESSORS", self.subprocessors.is_some()),
-            ("BACKUP_RETENTION_DAYS", self.backup_days.is_some()),
-        ]
-        .into_iter()
-        .filter(|(_, set)| !set)
-        .map(|(name, _)| name)
-        .collect()
     }
 }
 
@@ -233,10 +162,9 @@ mod tests {
         assert_eq!(cfg.public_url, "http://127.0.0.1:8787");
         assert_eq!(cfg.brand, "Tractate");
         assert!(!cfg.allow_private_hosts && !cfg.is_https());
-        assert_eq!((cfg.minimum_age, cfg.session_days, cfg.log_retention_days), (16, 30, 90));
+        assert_eq!((cfg.session_days, cfg.log_retention_days), (30, 90));
         assert_eq!(cfg.research.backends.len(), 3);
-        assert_eq!(cfg.missing_operator_details().len(), 8);
-        assert!(cfg.is_local() && cfg.backup_days.is_none());
+        assert!(cfg.is_local());
     }
 
     #[test]
@@ -277,17 +205,6 @@ mod tests {
         assert!(load(&[("INACTIVE_ACCOUNT_DAYS", "0")]).is_err());
         assert!(load(&[("LOG_RETENTION_DAYS", "-1")]).is_err());
         assert!(load(&[("SESSION_DAYS", "800")]).is_err(), "sessions may not outlast the inactivity limit");
-        assert!(load(&[("MINIMUM_AGE", "12")]).is_err());
-        assert!(load(&[("MINIMUM_AGE", "13")]).is_ok());
-        assert!(load(&[("ANALYTICS_SCRIPT_URL", "https://stats.example/s.js")]).is_err());
-        assert!(load(&[("ANALYTICS_SCRIPT_URL", "//stats.example/s.js")]).is_err());
-        assert_eq!(
-            load(&[("ANALYTICS_SCRIPT_URL", "/stats/s.js")]).unwrap().analytics_script_url.as_deref(),
-            Some("/stats/s.js")
-        );
-        assert_eq!(load(&[("BACKUP_RETENTION_DAYS", "14")]).unwrap().backup_days, Some(14));
-        assert_eq!(load(&[("BACKUP_RETENTION_DAYS", "0")]).unwrap().backup_days, Some(0), "no backups are kept");
-        assert!(load(&[("BACKUP_RETENTION_DAYS", "-1")]).is_err());
     }
 
     #[test]
@@ -296,7 +213,6 @@ mod tests {
             ("PUBLIC_URL", "https://papers.example/"),
             ("RESEARCH_BACKENDS", "crossref, arXiv"),
             ("WORKER", "off"),
-            ("OPERATOR_NAME", "Example Ltd"),
             ("SESSION_DAYS", " 7 "),
         ])
         .unwrap();
@@ -305,13 +221,11 @@ mod tests {
         assert_eq!(cfg.research.backends, vec![Backend::Crossref, Backend::Arxiv]);
         assert!(!cfg.worker);
         assert_eq!(cfg.session_days, 7);
-        assert_eq!(cfg.missing_operator_details().len(), 7);
         assert!(!cfg.is_local());
 
         assert!(load(&[("RESEARCH_BACKENDS", "none")]).unwrap().research.backends.is_empty());
         assert!(load(&[("RESEARCH_BACKENDS", "scholar")]).is_err());
         assert!(load(&[("SIGNUP_ENABLED", "maybe")]).is_err());
-        assert!(load(&[("MINIMUM_AGE", "old")]).is_err());
         assert!(load(&[("BIND", "nowhere")]).is_err());
     }
 }

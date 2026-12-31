@@ -16,16 +16,14 @@ use tower_http::trace::TraceLayer;
 use crate::config::{Config, VERSION};
 use crate::error::{ApiResult, AppError};
 use crate::export::FORMATS;
+use crate::notices;
 use crate::state::AppState;
 
 mod account;
 mod papers;
 mod providers;
 
-pub use account::UNSUBSCRIBE;
-
 const MAX_BODY_BYTES: usize = 5 << 20;
-pub const UNSUBSCRIBE_PATH: &str = "/api/unsubscribe";
 const INDEX: &str = "index.html";
 
 #[derive(RustEmbed)]
@@ -50,14 +48,11 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
 pub fn router(app: AppState) -> Router {
     let api = Router::new()
         .route("/config", get(config))
-        .route("/legal", get(legal_list))
-        .route("/legal/{slug}", get(legal_doc))
+        .route("/notices/{slug}", get(notice))
         .route("/auth/register", post(account::register))
         .route("/auth/login", post(account::login))
         .route("/auth/logout", post(account::logout))
-        .route("/unsubscribe", post(account::unsubscribe))
         .route("/me", get(account::me).patch(account::update).delete(account::delete))
-        .route("/me/accept", post(account::accept))
         .route("/me/export", get(account::export))
         .route("/provider-presets", get(providers::presets))
         .route("/providers", get(providers::list).post(providers::create))
@@ -88,7 +83,6 @@ pub fn router(app: AppState) -> Router {
         .fallback(web_app)
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .layer(CompressionLayer::new())
-        // Only the path is logged: a query string can carry an unsubscribe token.
         .layer(TraceLayer::new_for_http().make_span_with(
             |req: &Request| tracing::debug_span!("request", method = %req.method(), path = req.uri().path()),
         ))
@@ -102,35 +96,20 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "brand": cfg.brand,
         "version": VERSION,
         "signup_enabled": cfg.signup_enabled,
-        "minimum_age": cfg.minimum_age,
         "demo_provider": cfg.demo_provider,
         "latex_engine": app.compiler.engine(),
         "export_formats": FORMATS.iter().filter(|f| f.available(&app)).map(|f| f.id).collect::<Vec<_>>(),
-        "legal": { "terms_version": app.legal.version("terms"), "privacy_version": app.legal.version("privacy") },
-        "analytics": cfg.analytics_script_url.as_ref().map(|url| json!({ "script_url": url })),
-        "operator": {
-            "name": cfg.operator.name,
-            "address": cfg.operator.address,
-            "contact_email": cfg.operator.contact_email,
-            "privacy_email": cfg.operator.privacy_email,
-        },
         "research_backends": backends,
     }))
 }
 
-async fn legal_list(State(app): State<AppState>) -> Json<Value> {
-    Json(json!(app.legal.list()))
-}
-
-async fn legal_doc(State(app): State<AppState>, Path(slug): Path<String>) -> ApiResult<Json<Value>> {
-    app.legal.get(&slug).map(|doc| Json(json!(doc))).ok_or(AppError::NotFound)
+async fn notice(State(app): State<AppState>, Path(slug): Path<String>) -> ApiResult<Json<Value>> {
+    notices::get(&slug, &app.cfg).map(|notice| Json(json!(notice))).ok_or(AppError::NotFound)
 }
 
 /// Rejects state-changing requests from other sites, and sets the security headers on every response.
 async fn guard(State(app): State<AppState>, req: Request, next: Next) -> Response {
-    // A mail client's one-click unsubscribe is a cross-site POST by design; its signed token is the authority.
-    let open_to_other_sites = req.uri().path() == UNSUBSCRIBE_PATH;
-    if !open_to_other_sites && !is_same_origin(&app.cfg, req.method(), req.headers()) {
+    if !is_same_origin(&app.cfg, req.method(), req.headers()) {
         return AppError::Forbidden("This request came from another site and was refused.".into()).into_response();
     }
     let is_api = req.uri().path().starts_with("/api/");
@@ -170,7 +149,7 @@ fn is_same_origin(cfg: &Config, method: &Method, headers: &HeaderMap) -> bool {
 }
 
 fn security_headers(cfg: &Config) -> Vec<(HeaderName, HeaderValue)> {
-    // Nothing is loaded from another site: an operator's analytics script has to be served from this one.
+    // Nothing is loaded from another site.
     let csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
                font-src 'self'; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; \
                form-action 'self'; frame-ancestors 'self'"
@@ -260,11 +239,8 @@ mod tests {
         );
         assert!(!plain.iter().any(|(name, _)| name == "strict-transport-security"));
 
-        let cfg = config(&[("PUBLIC_URL", "https://papers.example"), ("ANALYTICS_SCRIPT_URL", "/stats/s.js")]);
+        let cfg = config(&[("PUBLIC_URL", "https://papers.example")]);
         let secure = security_headers(&cfg);
-        let with_analytics =
-            secure.iter().find(|(name, _)| name == "content-security-policy").unwrap().1.to_str().unwrap();
-        assert_eq!(with_analytics, csp, "analytics is same-origin, so the policy never widens");
         assert!(secure.iter().any(|(name, _)| name == "strict-transport-security"));
     }
 }

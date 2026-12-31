@@ -43,14 +43,6 @@ describe("api client", () => {
     });
   });
 
-  it("records agreement to changed terms and returns the user", async () => {
-    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => json(200, { id: "u1", must_accept: [] }));
-    vi.stubGlobal("fetch", fetchMock);
-    expect(await api.acceptTerms()).toMatchObject({ must_accept: [] });
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/me/accept");
-    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: "POST", body: JSON.stringify({ accept_terms: true }) });
-  });
-
   it("sends the head's seq and rev with a save, so a stale tab is refused", async () => {
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => json(200, { seq: 5, rev: 3 }));
     vi.stubGlobal("fetch", fetchMock);
